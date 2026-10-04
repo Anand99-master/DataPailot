@@ -28,42 +28,67 @@ export const MissingValuesTab: React.FC<MissingValuesTabProps> = ({ dataset, onA
 
   const isColNumeric = selectedColMeta?.dataType === 'integer' || selectedColMeta?.dataType === 'numeric';
 
-  // Calculate missing counts for each column
+  // Calculate missing counts for each column using the complete dataset profile
   const columnMissingStats = useMemo(() => {
     const stats: Record<string, { count: number; percentage: number }> = {};
-    const rows = dataset.previewRows || [];
-    const total = rows.length;
+    const totalRows = dataset.rowCount || dataset.profile?.totalRows || dataset.previewRows?.length || 0;
+    const profileCols = dataset.profile?.columns || {};
 
     for (const col of dataset.columns) {
+      const colProf = profileCols[col.name];
       let missingCount = 0;
-      for (const row of rows) {
-        if (DataCleaningEngine.isMissing(row[col.name])) {
-          missingCount++;
+
+      if (colProf && typeof colProf.nullCount === 'number') {
+        missingCount = colProf.nullCount;
+      } else if (typeof col.nullCount === 'number') {
+        missingCount = col.nullCount;
+      } else {
+        // Fallback: scan preview rows and scale proportionally if sample
+        const sampleRows = dataset.previewRows || [];
+        let sampleMissing = 0;
+        for (const row of sampleRows) {
+          if (DataCleaningEngine.isMissing(row[col.name])) {
+            sampleMissing++;
+          }
+        }
+        if (sampleRows.length < totalRows && sampleRows.length > 0) {
+          missingCount = Math.round((sampleMissing / sampleRows.length) * totalRows);
+        } else {
+          missingCount = sampleMissing;
         }
       }
+
+      const percentage = totalRows > 0 ? Math.round((missingCount / totalRows) * 1000) / 10 : 0;
       stats[col.name] = {
         count: missingCount,
-        percentage: total > 0 ? Math.round((missingCount / total) * 1000) / 10 : 0
+        percentage
       };
     }
     return stats;
   }, [dataset]);
 
-  // Affected row estimate for remove
+  // Affected row estimate for remove using total dataset row count
   const estimatedRemoveCount = useMemo(() => {
-    const rows = dataset.previewRows || [];
     const targetCols = removeScope === 'all_columns' ? dataset.columns.map(c => c.name) : selectedRemoveCols;
     if (targetCols.length === 0) return 0;
 
-    let affected = 0;
-    for (const r of rows) {
+    const totalRows = dataset.rowCount || dataset.profile?.totalRows || dataset.previewRows?.length || 0;
+    const sampleRows = dataset.previewRows || [];
+    if (sampleRows.length === 0) return 0;
+
+    let sampleAffected = 0;
+    for (const r of sampleRows) {
       if (removeStrategy === 'all') {
-        if (targetCols.every(c => DataCleaningEngine.isMissing(r[c]))) affected++;
+        if (targetCols.every(c => DataCleaningEngine.isMissing(r[c]))) sampleAffected++;
       } else {
-        if (targetCols.some(c => DataCleaningEngine.isMissing(r[c]))) affected++;
+        if (targetCols.some(c => DataCleaningEngine.isMissing(r[c]))) sampleAffected++;
       }
     }
-    return affected;
+
+    if (sampleRows.length < totalRows && sampleRows.length > 0) {
+      return Math.round((sampleAffected / sampleRows.length) * totalRows);
+    }
+    return sampleAffected;
   }, [dataset, removeScope, selectedRemoveCols, removeStrategy]);
 
   // Affected row estimate for fill

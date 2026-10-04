@@ -181,6 +181,41 @@ export class DataProfiler {
       columnProfiles[colName] = profile;
     }
 
+    // Duplicate calculation across sampled rows
+    const seenRows = new Set<string>();
+    let dupCount = 0;
+    for (let rIdx = 0; rIdx < sampleSize; rIdx++) {
+      const rowKey = columns.map(c => String(sampledRows[rIdx][c.name] ?? '')).join('::');
+      if (seenRows.has(rowKey)) {
+        dupCount++;
+      } else {
+        seenRows.add(rowKey);
+      }
+    }
+
+    const estimatedDupCount = isSampled && sampleSize > 0
+      ? Math.round((dupCount / sampleSize) * totalRows)
+      : dupCount;
+    const duplicateRowPercentage = totalRows > 0 ? Math.round((estimatedDupCount / totalRows) * 1000) / 10 : 0;
+
+    // Overall Quality Score
+    let overallQualityScore = 100;
+    const colList = Object.values(columnProfiles);
+    if (colList.length > 0) {
+      const avgNullPercentage = colList.reduce((acc, c) => acc + c.nullPercentage, 0) / colList.length;
+      overallQualityScore -= Math.min(30, Math.round(avgNullPercentage));
+    }
+    if (duplicateRowPercentage > 0) {
+      overallQualityScore -= Math.min(20, Math.round(duplicateRowPercentage));
+    }
+    overallQualityScore = Math.max(0, Math.min(100, Math.round(overallQualityScore)));
+
+    let qualityScoreCategory: 'Excellent' | 'Good' | 'Fair' | 'Poor' = 'Excellent';
+    if (overallQualityScore >= 90) qualityScoreCategory = 'Excellent';
+    else if (overallQualityScore >= 75) qualityScoreCategory = 'Good';
+    else if (overallQualityScore >= 60) qualityScoreCategory = 'Fair';
+    else qualityScoreCategory = 'Poor';
+
     return {
       datasetId,
       datasetName,
@@ -188,6 +223,10 @@ export class DataProfiler {
       totalColumns,
       profiledAt: new Date().toISOString(),
       columns: columnProfiles,
+      overallQualityScore,
+      qualityScoreCategory,
+      duplicateRowCount: estimatedDupCount,
+      duplicateRowPercentage,
       rowsAnalyzed: sampleSize,
       rowsSampled: isSampled ? sampleSize : totalRows,
       isSampled,

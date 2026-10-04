@@ -4,6 +4,7 @@ import { getSessionDatasetStoreKey } from '../utils/workspaceHelper';
 import { ApiResponse } from '../utils/apiResponse';
 import { Logger } from '../utils/logger';
 import { DataCleaningService } from '../services/DataCleaningService';
+import { DataProfiler } from '../import/DataProfiler';
 import { AiCleaningService } from '../ai/AiCleaningService';
 import { ExportFormat } from '../../src/types/import';
 import { requireAuth, requirePermission } from '../middleware/authMiddleware';
@@ -26,6 +27,14 @@ cleaningRoutes.get('/source/:datasetId', async (req: Request, res: Response) => 
 
     const source = await DataCleaningService.getSourceInfo(storeKey, datasetId);
 
+    // Ensure full dataset profile is populated on all source rows
+    const profile = source.profile || DataProfiler.profile(
+      source.datasetId,
+      source.name,
+      source.columns,
+      source.rows
+    );
+
     const dataset = {
       datasetId: source.datasetId,
       workspaceId: source.workspaceId,
@@ -34,14 +43,20 @@ cleaningRoutes.get('/source/:datasetId', async (req: Request, res: Response) => 
       sourceName: source.name,
       fileType: source.fileType,
       rowCount: source.totalRows,
-      columns: source.columns,
+      columns: source.columns.map(c => {
+        const colProf = profile?.columns?.[c.name];
+        return {
+          ...c,
+          nullCount: colProf?.nullCount ?? colProf?.missingCount ?? c.nullCount ?? 0
+        };
+      }),
       schema: source.schema,
       name: source.name,
       tableName: source.tableName,
       previewRows: source.rows.slice(0, 50),
       importTimestamp: new Date().toISOString(),
       status: 'ready' as const,
-      profile: source.profile,
+      profile,
       sourceDatabaseType: source.sourceDatabaseType,
       sourceConnectionId: source.sourceConnectionId,
       sourceSchema: source.sourceSchema,
