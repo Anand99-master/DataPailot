@@ -54,6 +54,7 @@ import { runPreviewVsExportSeparationTests } from './testPreviewVsExportSeparati
 import { runVisualsSchemaFilteringTests } from './testVisualsSchemaFiltering';
 import { runDataCleaningQualityRowLimitTests } from './testDataCleaningQualityRowLimit';
 import { runDataCleaningDeduplicationPreviewTests } from './testDataCleaningDeduplicationPreview';
+import { runDataCleaningOutlierFullDatasetTests } from './testDataCleaningOutlierFullDataset';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -120,7 +121,8 @@ export const suites: TestGroup[] = [
   { name: '49. PREVIEW VS EXPORT SEPARATION & FULL DATASET EXPORT MATRIX', runner: runPreviewVsExportSeparationTests },
   { name: '50. VISUALS MODULE SCHEMA FILTERING & ISOLATION', runner: runVisualsSchemaFilteringTests },
   { name: '51. DATA CLEANING QUALITY ANALYSIS FULL DATASET MATRIX', runner: runDataCleaningQualityRowLimitTests },
-  { name: '52. DATA CLEANING DEDUPLICATION PREVIEW & DIFF MATRIX', runner: runDataCleaningDeduplicationPreviewTests }
+  { name: '52. DATA CLEANING DEDUPLICATION PREVIEW & DIFF MATRIX', runner: runDataCleaningDeduplicationPreviewTests },
+  { name: '53. DATA CLEANING OUTLIER DETECTION FULL DATASET MATRIX', runner: runDataCleaningOutlierFullDatasetTests }
 ];
 
 async function runAll() {

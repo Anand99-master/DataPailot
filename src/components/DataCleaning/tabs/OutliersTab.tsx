@@ -19,13 +19,15 @@ export const OutliersTab: React.FC<OutliersTabProps> = ({ dataset, onAddStep }) 
   const [threshold, setThreshold] = useState<number>(1.5);
   const [confirmed, setConfirmed] = useState(false);
 
-  // Compute statistical bounds and outlier list
+  // Compute statistical bounds and outlier list across full dataset
   const outlierStats = useMemo(() => {
     if (!selectedColumn) return { min: 0, max: 0, lowerBound: 0, upperBound: 0, outlierCount: 0, outliers: [] };
-    const rows = dataset.previewRows || [];
+    const rows = (dataset as any).rows && (dataset as any).rows.length > 0
+      ? (dataset as any).rows
+      : (dataset.previewRows || []);
     const values: { val: number; rowIdx: number }[] = [];
 
-    rows.forEach((r, idx) => {
+    rows.forEach((r: Record<string, unknown>, idx: number) => {
       const v = Number(r[selectedColumn]);
       if (!isNaN(v) && isFinite(v)) {
         values.push({ val: v, rowIdx: idx });
@@ -68,7 +70,7 @@ export const OutliersTab: React.FC<OutliersTabProps> = ({ dataset, onAddStep }) 
       outlierCount: outliers.length,
       outliers: outliers.slice(0, 10)
     };
-  }, [dataset.previewRows, selectedColumn, method, threshold]);
+  }, [(dataset as any).rows, dataset.previewRows, selectedColumn, method, threshold]);
 
   const handleAddStep = () => {
     if (!selectedColumn || !confirmed) return;

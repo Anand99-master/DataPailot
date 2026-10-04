@@ -43,8 +43,10 @@ export const MissingValuesTab: React.FC<MissingValuesTabProps> = ({ dataset, onA
       } else if (typeof col.nullCount === 'number') {
         missingCount = col.nullCount;
       } else {
-        // Fallback: scan preview rows and scale proportionally if sample
-        const sampleRows = dataset.previewRows || [];
+        // Fallback: scan available dataset rows
+        const sampleRows = (dataset as any).rows && (dataset as any).rows.length > 0
+          ? (dataset as any).rows
+          : (dataset.previewRows || []);
         let sampleMissing = 0;
         for (const row of sampleRows) {
           if (DataCleaningEngine.isMissing(row[col.name])) {
@@ -73,7 +75,9 @@ export const MissingValuesTab: React.FC<MissingValuesTabProps> = ({ dataset, onA
     if (targetCols.length === 0) return 0;
 
     const totalRows = dataset.rowCount || dataset.profile?.totalRows || dataset.previewRows?.length || 0;
-    const sampleRows = dataset.previewRows || [];
+    const sampleRows = (dataset as any).rows && (dataset as any).rows.length > 0
+      ? (dataset as any).rows
+      : (dataset.previewRows || []);
     if (sampleRows.length === 0) return 0;
 
     let sampleAffected = 0;

@@ -15,17 +15,19 @@ export const NumericCleaningTab: React.FC<NumericCleaningTabProps> = ({ dataset,
   const [removePercentage, setRemovePercentage] = useState(false);
   const [handleNegative, setHandleNegative] = useState<'keep' | 'abs' | 'zero' | 'null'>('keep');
 
-  // Analyze preview rows for currency, commas, percentages, and negative values
+  // Analyze dataset rows for currency, commas, percentages, and negative values
   const numericStats = useMemo(() => {
     if (!selectedColumn) return { commas: 0, currency: 0, percentage: 0, negatives: 0, samples: [] };
-    const rows = dataset.previewRows || [];
+    const rows = (dataset as any).rows && (dataset as any).rows.length > 0
+      ? (dataset as any).rows
+      : (dataset.previewRows || []);
     let commas = 0;
     let currency = 0;
     let percentage = 0;
     let negatives = 0;
     const samples: { raw: unknown; cleaned: number | null }[] = [];
 
-    rows.forEach(r => {
+    rows.forEach((r: Record<string, unknown>) => {
       const v = r[selectedColumn];
       if (v === null || v === undefined || v === '') return;
 
@@ -50,7 +52,7 @@ export const NumericCleaningTab: React.FC<NumericCleaningTabProps> = ({ dataset,
     });
 
     return { commas, currency, percentage, negatives, samples };
-  }, [dataset.previewRows, selectedColumn, removePercentage, handleNegative]);
+  }, [(dataset as any).rows, dataset.previewRows, selectedColumn, removePercentage, handleNegative]);
 
   const handleAddStep = () => {
     if (!selectedColumn) return;

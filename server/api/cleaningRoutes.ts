@@ -53,6 +53,7 @@ cleaningRoutes.get('/source/:datasetId', async (req: Request, res: Response) => 
       schema: source.schema,
       name: source.name,
       tableName: source.tableName,
+      rows: source.rows,
       previewRows: source.rows.slice(0, 50),
       importTimestamp: new Date().toISOString(),
       status: 'ready' as const,
