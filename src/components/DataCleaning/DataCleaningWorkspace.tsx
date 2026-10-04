@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Sparkles,
   Layers,
@@ -64,6 +64,7 @@ interface DataCleaningWorkspaceProps {
   allDatasets: ImportedDataset[];
   tables?: DiscoveredTable[];
   selectedTable?: DiscoveredTable | null;
+  selectedSchema?: string;
   connection?: SanitizedConnectionInfo | null;
   onSelectDataset: (dataset: ImportedDataset) => void;
   onSelectTable?: (table: DiscoveredTable) => void;
@@ -79,6 +80,7 @@ export const DataCleaningWorkspace: React.FC<DataCleaningWorkspaceProps> = ({
   allDatasets,
   tables = [],
   selectedTable,
+  selectedSchema,
   connection,
   onSelectDataset,
   onSelectTable,
@@ -101,8 +103,36 @@ export const DataCleaningWorkspace: React.FC<DataCleaningWorkspaceProps> = ({
   const [tableSearchTerm, setTableSearchTerm] = useState('');
   const [sourceTypeFilter, setSourceTypeFilter] = useState<'all' | 'imported' | 'database'>('all');
 
-  // Filter actual database tables (excluding 'imported' schema)
-  const databaseTables = tables.filter(t => t.schema !== 'imported');
+  // Filter actual database tables (excluding 'imported' schema) and scoped to selectedSchema
+  const databaseTables = useMemo(() => {
+    const dbOnly = tables.filter(t => t.schema !== 'imported');
+    if (!selectedSchema || selectedSchema === 'ALL') {
+      return dbOnly;
+    }
+    return dbOnly.filter(t => t.schema === selectedSchema);
+  }, [tables, selectedSchema]);
+
+  // Clear active database source when active schema changes and active table is not in selected schema
+  useEffect(() => {
+    if (!selectedSchema || selectedSchema === 'ALL') return;
+    if (activeSource && activeSource.datasetId.startsWith('db:')) {
+      const parts = activeSource.datasetId.split(':');
+      if (parts.length >= 3) {
+        const sourceSchema = parts[1];
+        if (sourceSchema !== selectedSchema) {
+          setActiveSource(null);
+          setPipeline([]);
+          setPreview(null);
+          setUndoStack([]);
+          setRedoStack([]);
+          setStatusMessage({
+            type: 'info',
+            text: `Schema changed to "${selectedSchema}". Cleared previous table selection from "${sourceSchema}".`
+          });
+        }
+      }
+    }
+  }, [selectedSchema, activeSource]);
 
   // Sync activeSource when dataset prop changes
   useEffect(() => {
@@ -293,11 +323,18 @@ export const DataCleaningWorkspace: React.FC<DataCleaningWorkspaceProps> = ({
     setStatusMessage({ type: 'success', text: `Exported cleaned dataset in .${format.toUpperCase()} format.` });
   };
 
-  // Filtered tables for empty state selector
-  const filteredDatabaseTables = databaseTables.filter(t =>
-    t.name.toLowerCase().includes(tableSearchTerm.toLowerCase()) ||
-    t.schema.toLowerCase().includes(tableSearchTerm.toLowerCase())
-  );
+  // Filtered tables for empty state selector (search operates within selected schema scope)
+  const filteredDatabaseTables = useMemo(() => {
+    if (!tableSearchTerm.trim()) {
+      return databaseTables;
+    }
+    const term = tableSearchTerm.toLowerCase();
+    return databaseTables.filter(t =>
+      t.name.toLowerCase().includes(term) ||
+      t.schema.toLowerCase().includes(term) ||
+      `${t.schema}.${t.name}`.toLowerCase().includes(term)
+    );
+  }, [databaseTables, tableSearchTerm]);
 
   // If loading source metadata
   if (isLoadingSource) {
@@ -476,7 +513,7 @@ export const DataCleaningWorkspace: React.FC<DataCleaningWorkspaceProps> = ({
                           <div className="min-w-0 flex-1 pr-3">
                             <div className="flex items-center space-x-2">
                               <span className="text-xs font-mono font-medium text-white truncate">
-                                {t.schema !== 'public' ? `${t.schema}.${t.name}` : t.name}
+                                {t.schema ? `${t.schema}.${t.name}` : t.name}
                               </span>
                               <span className="px-1.5 py-0.2 rounded text-[9px] font-mono uppercase bg-blue-950/60 text-blue-300 border border-blue-900/40">
                                 {t.type}

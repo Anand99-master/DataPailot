@@ -1233,6 +1233,7 @@ SELECT table_name, table_type FROM information_schema.tables WHERE table_schema 
                 allDatasets={importedDatasets}
                 tables={tables}
                 selectedTable={selectedTable}
+                selectedSchema={selectedSchema}
                 connection={connection}
                 onSelectDataset={ds => {
                   setActiveDatasetId(ds.datasetId);

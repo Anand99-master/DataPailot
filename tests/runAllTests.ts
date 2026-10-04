@@ -48,6 +48,7 @@ import { runAnalysisRankingTopNPerGroupTests } from './testAnalysisRankingTopNPe
 import { runAnalysisStatisticalSummaryNumericTests } from './testAnalysisStatisticalSummaryNumeric';
 import { runAnalysisSmartFieldMappingTests } from './testAnalysisSmartFieldMapping';
 import { runSqlModalExecutionBehaviorTests } from './testSqlModalExecutionBehavior';
+import { runDataCleaningSchemaFilteringTests } from './testDataCleaningSchemaFiltering';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -108,7 +109,8 @@ export const suites: TestGroup[] = [
   { name: '43. ANALYSIS TOOLKIT RANKING (TOP N PER GROUP & SQLITE COMPATIBILITY)', runner: runAnalysisRankingTopNPerGroupTests },
   { name: '44. ANALYSIS TOOLKIT STATISTICAL SUMMARY (NUMERIC & SQLITE COMPATIBILITY)', runner: runAnalysisStatisticalSummaryNumericTests },
   { name: '45. ANALYSIS TOOLKIT SMART SEMANTIC FIELD MAPPING & SCORING MATRIX', runner: runAnalysisSmartFieldMappingTests },
-  { name: '46. SELECT COLUMNS / GENERATED SQL MODAL EXECUTION BEHAVIOR', runner: runSqlModalExecutionBehaviorTests }
+  { name: '46. SELECT COLUMNS / GENERATED SQL MODAL EXECUTION BEHAVIOR', runner: runSqlModalExecutionBehaviorTests },
+  { name: '47. DATA CLEANING PAGE SCHEMA FILTERING & ISOLATION', runner: runDataCleaningSchemaFilteringTests }
 ];
 
 async function runAll() {
