@@ -69,6 +69,7 @@ export interface VisualizationWorkspaceProps {
   queryResult: QueryResult | null;
   isConnected: boolean;
   connection?: SanitizedConnectionInfo | null;
+  selectedSchema?: string;
   onOpenConnectModal?: () => void;
   isAiConfigured?: boolean;
   onAddToDashboard?: (config: ChartConfig, result: QueryResult, sourceTable?: string, datasetId?: string) => void;
@@ -94,6 +95,7 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
   queryResult,
   isConnected,
   connection = null,
+  selectedSchema = '',
   onOpenConnectModal,
   isAiConfigured = false,
   onAddToDashboard,
@@ -112,10 +114,14 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
   const [activeViewMode, setActiveViewMode] = useState<'chart' | 'table'>('chart');
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Filter tables by schema (non-imported are real database tables)
+  // Filter tables by global selectedSchema (non-imported are real database tables)
   const databaseTables = useMemo(() => {
-    return tables.filter(t => t.schema !== 'imported');
-  }, [tables]);
+    const nonImported = tables.filter(t => t.schema !== 'imported');
+    if (!selectedSchema || selectedSchema === 'ALL') {
+      return nonImported;
+    }
+    return nonImported.filter(t => t.schema === selectedSchema);
+  }, [tables, selectedSchema]);
 
   // Determine available data sources
   const hasDbConnection = Boolean(isConnected || databaseTables.length > 0);
@@ -298,6 +304,54 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
       }
     }
   }, [selectedTable, importedDatasets]);
+
+  // Auto-clear stale active table and reset query result/mappings when global selectedSchema changes
+  useEffect(() => {
+    if (dataSourceMode !== 'database') return;
+
+    if (databaseTables.length === 0) {
+      setSelectedDbTableKey('');
+      setInternalQueryResult(null);
+      setGeneratedSql('');
+      setQueryError(null);
+      return;
+    }
+
+    // Check if the current selectedDbTableKey belongs to the active databaseTables list
+    const [currSchema, currName] = selectedDbTableKey ? selectedDbTableKey.split('.') : ['', ''];
+    const isCurrentKeyValid = databaseTables.some(t => t.schema === currSchema && t.name === currName);
+
+    if (!isCurrentKeyValid) {
+      const nextTable = databaseTables[0];
+      const nextKey = `${nextTable.schema}.${nextTable.name}`;
+      setSelectedDbTableKey(nextKey);
+      setInternalQueryResult(null);
+      setGeneratedSql('');
+      setQueryError(null);
+
+      // Reset chart config so stale field mappings from previous schema are cleared
+      setConfig({
+        chartType: 'bar',
+        xAxis: '',
+        yAxis: '',
+        secondaryMeasures: [],
+        aggregation: 'count',
+        sortOrder: 'desc',
+        sortBy: 'y',
+        limit: 50,
+        title: 'Data Visualization',
+        subtitle: '',
+        showLegend: true,
+        showDataLabels: false,
+        showGrid: true,
+        binCount: 20,
+        treatNullAsZero: false,
+        samplingEnabled: false
+      });
+
+      onSelectTable?.(nextTable);
+    }
+  }, [selectedSchema, databaseTables, dataSourceMode, selectedDbTableKey, onSelectTable]);
 
   // Auto-switch mode if active mode has no data
   useEffect(() => {
@@ -973,9 +1027,12 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
                 >
                   {databaseTables.map(t => {
                     const key = `${t.schema}.${t.name}`;
+                    const label = (!selectedSchema || selectedSchema === 'ALL')
+                      ? `${t.schema}.${t.name}`
+                      : `${t.schema}.${t.name}`;
                     return (
                       <option key={key} value={key}>
-                        {t.name} {t.schema !== 'public' ? `(${t.schema})` : ''}
+                        {label}
                       </option>
                     );
                   })}

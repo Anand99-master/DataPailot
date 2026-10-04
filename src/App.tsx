@@ -1183,6 +1183,7 @@ SELECT table_name, table_type FROM information_schema.tables WHERE table_schema 
                 queryResult={queryResult}
                 isConnected={Boolean(connection?.isConnected)}
                 connection={connection}
+                selectedSchema={selectedSchema}
                 onOpenConnectModal={() => setIsConnectModalOpen(true)}
                 isAiConfigured={true}
                 onAddToDashboard={handleAddToDashboardFromVis}

@@ -51,6 +51,7 @@ import { runSqlModalExecutionBehaviorTests } from './testSqlModalExecutionBehavi
 import { runDataCleaningSchemaFilteringTests } from './testDataCleaningSchemaFiltering';
 import { runDashboardChartDimensionMappingTests } from './testDashboardChartDimensionMapping';
 import { runPreviewVsExportSeparationTests } from './testPreviewVsExportSeparation';
+import { runVisualsSchemaFilteringTests } from './testVisualsSchemaFiltering';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -114,7 +115,8 @@ export const suites: TestGroup[] = [
   { name: '46. SELECT COLUMNS / GENERATED SQL MODAL EXECUTION BEHAVIOR', runner: runSqlModalExecutionBehaviorTests },
   { name: '47. DATA CLEANING PAGE SCHEMA FILTERING & ISOLATION', runner: runDataCleaningSchemaFilteringTests },
   { name: '48. DASHBOARD CHART DIMENSION AND VALUE MAPPING MATRIX', runner: runDashboardChartDimensionMappingTests },
-  { name: '49. PREVIEW VS EXPORT SEPARATION & FULL DATASET EXPORT MATRIX', runner: runPreviewVsExportSeparationTests }
+  { name: '49. PREVIEW VS EXPORT SEPARATION & FULL DATASET EXPORT MATRIX', runner: runPreviewVsExportSeparationTests },
+  { name: '50. VISUALS MODULE SCHEMA FILTERING & ISOLATION', runner: runVisualsSchemaFilteringTests }
 ];
 
 async function runAll() {
