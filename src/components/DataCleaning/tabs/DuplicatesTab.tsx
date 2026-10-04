@@ -13,28 +13,33 @@ export const DuplicatesTab: React.FC<DuplicatesTabProps> = ({ dataset, onAddStep
   const [selectedCols, setSelectedCols] = useState<string[]>([]);
   const [keepStrategy, setKeepStrategy] = useState<'first' | 'last'>('first');
 
-  const sampleRows = dataset.previewRows || [];
-  const totalRows = dataset.rowCount || dataset.profile?.totalRows || sampleRows.length || 0;
+  const fullRows = (dataset as any).rows || dataset.previewRows || [];
+  const totalRows = dataset.rowCount || dataset.profile?.totalRows || fullRows.length || 0;
   const profileDups = dataset.profile?.duplicateRowCount;
 
-  // Detect duplicate rows using complete dataset profile or scaled estimate
+  // Detect duplicate rows using complete dataset profile or full available rows
   const duplicateAnalysis = useMemo(() => {
     const targetCols = matchScope === 'all' ? dataset.columns.map(c => c.name) : selectedCols;
     if (targetCols.length === 0) return { count: 0, duplicateRows: [] };
 
-    // If matching on all columns and profile has full-dataset duplicate count, use profileDups
-    if (matchScope === 'all' && typeof profileDups === 'number') {
+    // Use full rows if available on dataset
+    const rowsToAnalyze = (dataset as any).rows && (dataset as any).rows.length > 0
+      ? (dataset as any).rows
+      : fullRows;
+
+    // If matching on all columns and profile has full-dataset duplicate count and no full rows array
+    if (matchScope === 'all' && typeof profileDups === 'number' && !(dataset as any).rows) {
       return {
         count: profileDups,
-        duplicateRows: sampleRows.slice(0, 10).map((row, idx) => ({ idx, row }))
+        duplicateRows: rowsToAnalyze.slice(0, 10).map((row: Record<string, unknown>, idx: number) => ({ idx, row }))
       };
     }
 
     const seen = new Map<string, number>();
     const dupIndices: number[] = [];
 
-    sampleRows.forEach((r, idx) => {
-      const key = targetCols.map(c => String(r[c] ?? '')).join('::');
+    rowsToAnalyze.forEach((r: Record<string, unknown>, idx: number) => {
+      const key = targetCols.map(c => String(r[c] ?? '__NULL__')).join('|~|');
       if (seen.has(key)) {
         dupIndices.push(idx);
       } else {
@@ -42,16 +47,16 @@ export const DuplicatesTab: React.FC<DuplicatesTabProps> = ({ dataset, onAddStep
       }
     });
 
-    const sampleDups = dupIndices.length;
-    const estimatedDups = (sampleRows.length < totalRows && sampleRows.length > 0)
-      ? Math.round((sampleDups / sampleRows.length) * totalRows)
-      : sampleDups;
+    const analyzedDups = dupIndices.length;
+    const estimatedDups = (rowsToAnalyze.length < totalRows && rowsToAnalyze.length > 0)
+      ? Math.round((analyzedDups / rowsToAnalyze.length) * totalRows)
+      : analyzedDups;
 
     return {
       count: estimatedDups,
-      duplicateRows: dupIndices.slice(0, 10).map(idx => ({ idx, row: sampleRows[idx] }))
+      duplicateRows: dupIndices.slice(0, 10).map(idx => ({ idx, row: rowsToAnalyze[idx] }))
     };
-  }, [dataset, matchScope, selectedCols, profileDups, sampleRows, totalRows]);
+  }, [dataset, matchScope, selectedCols, profileDups, fullRows, totalRows]);
 
   const duplicateRate = totalRows > 0 ? Math.round((duplicateAnalysis.count / totalRows) * 1000) / 10 : 0;
 

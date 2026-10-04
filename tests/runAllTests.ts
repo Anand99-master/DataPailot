@@ -53,6 +53,7 @@ import { runDashboardChartDimensionMappingTests } from './testDashboardChartDime
 import { runPreviewVsExportSeparationTests } from './testPreviewVsExportSeparation';
 import { runVisualsSchemaFilteringTests } from './testVisualsSchemaFiltering';
 import { runDataCleaningQualityRowLimitTests } from './testDataCleaningQualityRowLimit';
+import { runDataCleaningDeduplicationPreviewTests } from './testDataCleaningDeduplicationPreview';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -118,7 +119,8 @@ export const suites: TestGroup[] = [
   { name: '48. DASHBOARD CHART DIMENSION AND VALUE MAPPING MATRIX', runner: runDashboardChartDimensionMappingTests },
   { name: '49. PREVIEW VS EXPORT SEPARATION & FULL DATASET EXPORT MATRIX', runner: runPreviewVsExportSeparationTests },
   { name: '50. VISUALS MODULE SCHEMA FILTERING & ISOLATION', runner: runVisualsSchemaFilteringTests },
-  { name: '51. DATA CLEANING QUALITY ANALYSIS FULL DATASET MATRIX', runner: runDataCleaningQualityRowLimitTests }
+  { name: '51. DATA CLEANING QUALITY ANALYSIS FULL DATASET MATRIX', runner: runDataCleaningQualityRowLimitTests },
+  { name: '52. DATA CLEANING DEDUPLICATION PREVIEW & DIFF MATRIX', runner: runDataCleaningDeduplicationPreviewTests }
 ];
 
 async function runAll() {

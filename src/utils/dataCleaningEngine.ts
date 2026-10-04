@@ -48,8 +48,17 @@ export class DataCleaningEngine {
   /**
    * Deep clone array of row objects
    */
-  public static cloneRows(rows: Record<string, unknown>[]): Record<string, unknown>[] {
-    return rows.map(r => ({ ...r }));
+  public static cloneRows(
+    rows: Record<string, unknown>[],
+    origMap?: WeakMap<Record<string, unknown>, Record<string, unknown>>
+  ): Record<string, unknown>[] {
+    return rows.map(r => {
+      const cloned = { ...r };
+      if (origMap && origMap.has(r)) {
+        origMap.set(cloned, origMap.get(r)!);
+      }
+      return cloned;
+    });
   }
 
   /**
@@ -170,7 +179,8 @@ export class DataCleaningEngine {
     params: RemoveDuplicatesParams,
     allColumns: string[]
   ): Record<string, unknown>[] {
-    const targetCols = params.columns && params.columns.length > 0 ? params.columns : allColumns;
+    const rawCols = params.columns || (params as any).subsetColumns || (params as any).keys || (params as any).keyColumns || (params as any).selectedColumns;
+    const targetCols = rawCols && Array.isArray(rawCols) && rawCols.length > 0 ? rawCols : allColumns;
     const keep = params.keep || 'first';
 
     const seen = new Map<string, Record<string, unknown>>();
@@ -1562,6 +1572,21 @@ export class DataCleaningEngine {
       else if (tc === 'lowercase' || tc === 'lower') params.caseTransform = 'lower';
       else if (tc === 'titlecase' || tc === 'title') params.caseTransform = 'title';
     }
+    if (stepType === 'REMOVE_DUPLICATES') {
+      if (!params.columns || !Array.isArray(params.columns) || params.columns.length === 0) {
+        if (Array.isArray(params.subsetColumns) && params.subsetColumns.length > 0) {
+          params.columns = params.subsetColumns;
+        } else if (Array.isArray(params.keys) && params.keys.length > 0) {
+          params.columns = params.keys;
+        } else if (Array.isArray(params.keyColumns) && params.keyColumns.length > 0) {
+          params.columns = params.keyColumns;
+        } else if (Array.isArray(params.selectedColumns) && params.selectedColumns.length > 0) {
+          params.columns = params.selectedColumns;
+        } else if (typeof params.column === 'string' && params.column) {
+          params.columns = [params.column];
+        }
+      }
+    }
 
     switch (stepType) {
       case 'REMOVE_MISSING':
@@ -1704,7 +1729,18 @@ export class DataCleaningEngine {
   ): CleaningPreviewResult {
     const startTime = Date.now();
     const originalColNames = columns.map(c => c.name);
-    let currentRows = this.cloneRows(originalRows);
+
+    const origMap = new WeakMap<Record<string, unknown>, Record<string, unknown>>();
+    const originalRowIndexMap = new Map<Record<string, unknown>, number>();
+    originalRows.forEach((r, idx) => {
+      originalRowIndexMap.set(r, idx);
+    });
+
+    let currentRows = originalRows.map(r => {
+      const cloned = { ...r };
+      origMap.set(cloned, r);
+      return cloned;
+    });
     let currentColumns = columns.map(c => ({ ...c }));
 
     const invalidConversions: { rowIndex: number; column: string; rawValue: unknown; reason: string }[] = [];
@@ -1769,11 +1805,18 @@ export class DataCleaningEngine {
         continue;
       }
 
-      const prevRowsSnapshot = this.cloneRows(currentRows);
+      const prevRowsSnapshot = this.cloneRows(currentRows, origMap);
       let stepExecutionError: string | null = null;
 
       try {
         const res = this.executeSingleStep(currentRows, currentColumns, step, invalidConversions);
+        for (let i = 0; i < res.rows.length; i++) {
+          const nr = res.rows[i];
+          const prevR = prevRowsSnapshot[i];
+          if (!origMap.has(nr) && prevR && origMap.has(prevR)) {
+            origMap.set(nr, origMap.get(prevR)!);
+          }
+        }
         currentRows = res.rows;
         currentColumns = res.columns;
       } catch (err: any) {
@@ -1835,28 +1878,31 @@ export class DataCleaningEngine {
       });
     }
 
-    // Compute cell changes for common columns
+    // Compute cell changes for common columns by comparing each cleaned row against its OWN original row
     const changedCells: CellChange[] = [];
     const affectedRowsSet = new Set<number>();
     const affectedColsSet = new Set<string>();
 
     const commonCols = originalColNames.filter(c => currentColumns.some(cc => cc.name === c));
-    const minLength = Math.min(originalRows.length, currentRows.length);
 
-    for (let r = 0; r < minLength; r++) {
-      const orig = originalRows[r];
+    for (let r = 0; r < currentRows.length; r++) {
       const cln = currentRows[r];
+      const orig = origMap.get(cln);
+      if (!orig) continue;
+
+      const origRowIndex = originalRowIndexMap.get(orig) ?? r;
+
       for (const col of commonCols) {
         const v1 = orig[col];
         const v2 = cln[col];
         if (v1 !== v2 && JSON.stringify(v1) !== JSON.stringify(v2)) {
           changedCells.push({
-            rowIndex: r,
+            rowIndex: origRowIndex,
             column: col,
             original: v1,
             cleaned: v2
           });
-          affectedRowsSet.add(r);
+          affectedRowsSet.add(origRowIndex);
           affectedColsSet.add(col);
         }
       }

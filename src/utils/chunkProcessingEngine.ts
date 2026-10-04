@@ -138,7 +138,18 @@ export class ChunkProcessingEngine {
     }
 
     const chunkSize = options.chunkSize || this.calculateOptimalChunkSize(totalOriginalRows);
-    let currentRows = rows;
+
+    const origMap = new WeakMap<Record<string, unknown>, Record<string, unknown>>();
+    const originalRowIndexMap = new Map<Record<string, unknown>, number>();
+    rows.forEach((r, idx) => {
+      originalRowIndexMap.set(r, idx);
+    });
+
+    let currentRows = rows.map(r => {
+      const cloned = { ...r };
+      origMap.set(cloned, r);
+      return cloned;
+    });
     let currentColumns = [...columns];
     const stepMetrics: StepExecutionMetric[] = [];
     const totalSteps = enabledSteps.length;
@@ -292,30 +303,41 @@ export class ChunkProcessingEngine {
         break; // Stop pipeline on step failure
       }
 
+      for (let i = 0; i < nextRows.length; i++) {
+        const nr = nextRows[i];
+        const prevR = currentRows[i];
+        if (!origMap.has(nr) && prevR && origMap.has(prevR)) {
+          origMap.set(nr, origMap.get(prevR)!);
+        }
+      }
+
       currentRows = nextRows;
       currentColumns = nextColumns;
     }
 
-    // Compute UI diff cells bounded to maxDiffCells to prevent DOM & memory explosions
+    // Compute UI diff cells bounded to maxDiffCells comparing each cleaned row against its OWN original row
     const maxDiffCells = options.maxDiffCells || 500;
     const changedCells: CellChange[] = [];
     const origColNames = columns.map(c => c.name);
     const commonCols = origColNames.filter(c => currentColumns.some(cc => cc.name === c));
-    const minLen = Math.min(rows.length, currentRows.length);
     let totalModRows = 0;
 
-    for (let r = 0; r < minLen; r++) {
-      const orig = rows[r];
+    for (let r = 0; r < currentRows.length; r++) {
       const cln = currentRows[r];
+      const orig = origMap.get(cln);
+      if (!orig) continue;
+
+      const origRowIndex = originalRowIndexMap.get(orig) ?? r;
       let rowHasChange = false;
+
       for (const col of commonCols) {
         const v1 = orig[col];
         const v2 = cln[col];
-        if (v1 !== v2) {
+        if (v1 !== v2 && JSON.stringify(v1) !== JSON.stringify(v2)) {
           rowHasChange = true;
           if (changedCells.length < maxDiffCells) {
             changedCells.push({
-              rowIndex: r,
+              rowIndex: origRowIndex,
               column: col,
               original: v1,
               cleaned: v2
