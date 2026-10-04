@@ -410,7 +410,7 @@ export class SQLServerAdapter extends AbstractDatabaseAdapter {
     // (though ApplicationIntent=ReadOnly works for AGs). 
     // The Validator should handle the core AST/Regex checks for EXEC/INSERT/etc.
 
-    const MAX_ALLOWED_ROWS = 10000;
+    const MAX_ALLOWED_ROWS = 100000;
     const requestedMax = options?.maxRows ? Math.min(Math.max(1, options.maxRows), MAX_ALLOWED_ROWS) : 1000;
     
     // We cannot reliably append TOP or OFFSET without fully parsing SQL Server query syntax.

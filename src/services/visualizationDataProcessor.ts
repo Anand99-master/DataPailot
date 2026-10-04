@@ -27,6 +27,118 @@ export interface KpiMetricSummary {
 
 export class VisualizationDataProcessor {
   /**
+   * Robust helper to extract a value from a row given a target column key name,
+   * supporting exact match, case-insensitive match, schema-qualified prefix stripping,
+   * date-truncation aliases, and candidate column fallback.
+   */
+  public static resolveRowValue(
+    row: Record<string, unknown>,
+    targetKey: string,
+    role: 'dimension' | 'measure',
+    otherResolvedKey?: string,
+    expectedAlias?: string
+  ): { value: unknown; keyUsed: string | null } {
+    if (!row) return { value: undefined, keyUsed: null };
+
+    const keys = Object.keys(row);
+    if (keys.length === 0) return { value: undefined, keyUsed: null };
+
+    // 1. Direct exact key match
+    if (targetKey && targetKey in row) {
+      return { value: row[targetKey], keyUsed: targetKey };
+    }
+
+    // 2. Expected alias match for measure (e.g. total_orders, total_revenue)
+    if (role === 'measure' && expectedAlias && expectedAlias in row) {
+      return { value: row[expectedAlias], keyUsed: expectedAlias };
+    }
+
+    // 3. Case-insensitive key match
+    if (targetKey) {
+      const lowerTarget = targetKey.toLowerCase();
+      const caseMatch = keys.find(k => k.toLowerCase() === lowerTarget);
+      if (caseMatch !== undefined) {
+        return { value: row[caseMatch], keyUsed: caseMatch };
+      }
+
+      // 4. Schema/table qualification handling:
+      // If targetKey is "public.orders.region", clean name is "region"
+      // If targetKey is "region", match keys ending in ".region"
+      const cleanTarget = targetKey.includes('.') ? targetKey.split('.').pop()! : targetKey;
+      const cleanLower = cleanTarget.toLowerCase();
+
+      const schemaMatch = keys.find(k => {
+        const kClean = k.includes('.') ? k.split('.').pop()! : k;
+        return kClean.toLowerCase() === cleanLower;
+      });
+
+      if (schemaMatch !== undefined) {
+        return { value: row[schemaMatch], keyUsed: schemaMatch };
+      }
+
+      // 5. Date alias / grouping match for dimension
+      if (role === 'dimension') {
+        const isDateKey = /date|time|created|updated|month|year|day|timestamp/i.test(targetKey);
+        if (isDateKey) {
+          const dateAliases = ['month', 'day', 'year', 'quarter', 'week', 'date', 'period', 'date_trunc', 'order_date', 'created_at'];
+          const dateMatch = keys.find(k => {
+            const kLower = k.toLowerCase();
+            return dateAliases.includes(kLower) || kLower.endsWith('_month') || kLower.endsWith('_day') || kLower.endsWith('_year');
+          });
+          if (dateMatch !== undefined) {
+            return { value: row[dateMatch], keyUsed: dateMatch };
+          }
+        }
+      }
+    }
+
+    // 6. Fallback candidate key selection
+    // Exclude system keys and already resolved key
+    const candidateKeys = keys.filter(
+      k => k !== 'id' && k !== 'pt-0' && k !== otherResolvedKey
+    );
+
+    if (role === 'dimension') {
+      // Prefer string, Date, or non-numeric values
+      const nonNumericKey = candidateKeys.find(k => {
+        const val = row[k];
+        return val !== null && val !== undefined && (
+          typeof val === 'string' ||
+          val instanceof Date ||
+          (typeof val !== 'number' && isNaN(Number(val)))
+        );
+      });
+
+      if (nonNumericKey !== undefined) {
+        return { value: row[nonNumericKey], keyUsed: nonNumericKey };
+      }
+
+      // If all candidate columns are numeric, pick the first candidate key that is not the measure
+      if (candidateKeys.length > 0) {
+        return { value: row[candidateKeys[0]], keyUsed: candidateKeys[0] };
+      }
+    } else if (role === 'measure') {
+      // Find first numeric column
+      const numericKey = candidateKeys.find(k => {
+        const val = row[k];
+        return val !== null && val !== undefined && (
+          typeof val === 'number' || (!isNaN(Number(val)) && val !== '')
+        );
+      });
+
+      if (numericKey !== undefined) {
+        return { value: row[numericKey], keyUsed: numericKey };
+      }
+
+      if (candidateKeys.length > 0) {
+        return { value: row[candidateKeys[0]], keyUsed: candidateKeys[0] };
+      }
+    }
+
+    return { value: undefined, keyUsed: null };
+  }
+
+  /**
    * Main transformer pipeline: handles NULL values, sorts, limits, and pivots series
    */
   public static process(
@@ -36,8 +148,8 @@ export class VisualizationDataProcessor {
   ): ProcessedDataPoint[] {
     if (!rows || rows.length === 0) return [];
 
-    const xKey = config.xAxis;
-    const yKey = config.yAxis;
+    const xKey = config.xAxis || '';
+    const yKey = config.yAxis || '';
     const secondaryKeys = config.secondaryMeasures || [];
     const seriesGroupKey = config.seriesGroup;
 
@@ -47,36 +159,41 @@ export class VisualizationDataProcessor {
       config.aggregation || 'none'
     );
 
-    // 1. Map raw rows into points with safe NULL handling
+    // 1. Map raw rows into points with safe NULL and alias/candidate resolution
     let data: ProcessedDataPoint[] = rows.map((row, idx) => {
-      const rawX = row[xKey];
-      
-      // Resolve raw Y value:
-      // 1. Exact match by yKey (e.g. Order_ID or raw column)
-      // 2. Alias match from query generator (e.g. total_orders, total_customers)
-      // 3. Fallback: first non-X column containing a numeric value
-      let rawY = row[yKey];
-      if (rawY === undefined && expectedAlias && row[expectedAlias] !== undefined) {
-        rawY = row[expectedAlias];
-      }
-      if (rawY === undefined) {
-        const candidateKey = Object.keys(row).find(
-          k => k !== xKey && k !== 'id' && (typeof row[k] === 'number' || (!isNaN(Number(row[k])) && row[k] !== ''))
-        );
-        if (candidateKey) {
-          rawY = row[candidateKey];
-        }
-      }
+      // Resolve measure Y value first
+      const yRes = this.resolveRowValue(row, yKey, 'measure', undefined, expectedAlias);
+      const rawY = yRes.value;
+      const yKeyUsed = yRes.keyUsed;
+
+      // Resolve dimension X value
+      const xRes = this.resolveRowValue(row, xKey, 'dimension', yKeyUsed || yKey);
+      const rawX = xRes.value;
+      const dimKeyUsed = xRes.keyUsed;
 
       // Format X label
       let xLabel = '';
-      if (rawX === null || rawX === undefined) {
+      if (rawX === null || rawX === undefined || (typeof rawX === 'string' && rawX.trim() === '')) {
         xLabel = '(Missing)';
       } else if (rawX instanceof Date) {
-        xLabel = rawX.toLocaleDateString();
-      } else if (typeof rawX === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rawX)) {
-        // Pretty format date string
-        xLabel = rawX.substring(0, 10);
+        xLabel = rawX.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+      } else if (typeof rawX === 'string') {
+        const trimmed = rawX.trim();
+        // Check if string matches ISO date/timestamp format
+        if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+          const parsed = new Date(trimmed);
+          if (!isNaN(parsed.getTime())) {
+            if (trimmed.endsWith('-01') || trimmed.endsWith('-01 00:00:00') || trimmed.endsWith('-01T00:00:00.000Z')) {
+              xLabel = parsed.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+            } else {
+              xLabel = trimmed.substring(0, 10);
+            }
+          } else {
+            xLabel = trimmed.substring(0, 10);
+          }
+        } else {
+          xLabel = trimmed;
+        }
       } else {
         xLabel = String(rawX);
       }
@@ -94,17 +211,31 @@ export class VisualizationDataProcessor {
         id: `pt-${idx}`,
         ...row,
         xLabel,
-        [yKey]: yVal,
         rawValue: yVal
       };
 
-      if (expectedAlias && expectedAlias !== yKey) {
+      // Assign resolved values to keys so components can read point[yKey] and point[xKey]
+      if (yKey) {
+        point[yKey] = yVal;
+      }
+      if (yKeyUsed) {
+        point[yKeyUsed] = yVal;
+      }
+      if (expectedAlias) {
         point[expectedAlias] = yVal;
+      }
+
+      if (xKey) {
+        point[xKey] = rawX;
+      }
+      if (dimKeyUsed) {
+        point[dimKeyUsed] = rawX;
       }
 
       // Process secondary numeric measures
       for (const sKey of secondaryKeys) {
-        const rawSec = row[sKey];
+        const secRes = this.resolveRowValue(row, sKey, 'measure');
+        const rawSec = secRes.value;
         if (rawSec === null || rawSec === undefined) {
           point[sKey] = config.treatNullAsZero ? 0 : null;
         } else {

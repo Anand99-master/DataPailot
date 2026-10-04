@@ -24,6 +24,7 @@ import {
   Minimize2
 } from 'lucide-react';
 import { QueryExecutionResult } from '../../types/database';
+import { DatabaseApiClient } from '../../services/databaseApi';
 import { ExcelExportService } from '../../services/excelExportService';
 import { ExcelExportModal } from './ExcelExportModal';
 
@@ -128,52 +129,109 @@ export const QueryResults: React.FC<QueryResultsProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const exportCsv = () => {
-    if (!result?.rows || !result.columns) return;
-    const colNames = result.columns.map(c => c.name);
-    const header = colNames.map(c => `"${c.replace(/"/g, '""')}"`).join(',');
-    const csvRows = result.rows.map(row =>
-      colNames
-        .map(col => {
-          const val = row[col];
-          if (val === null || val === undefined) return '""';
-          let str = typeof val === 'object' ? JSON.stringify(val) : String(val);
-          // Mitigate CSV formula injection
-          if (/^[=+\-@\t\r]/.test(str)) {
-            str = `'${str}`;
-          }
-          return `"${str.replace(/"/g, '""')}"`;
-        })
-        .join(',')
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportStatusText, setExportStatusText] = useState<string | null>(null);
+  const [exportSuccessMessage, setExportSuccessMessage] = useState<string | null>(null);
+
+  // Helper to fetch full query result for exports when preview was truncated
+  const getFullExportResult = async (): Promise<{ columns: { name: string; dataType?: string }[]; rows: Record<string, unknown>[] }> => {
+    if (!result) return { columns: [], rows: [] };
+
+    // If result was not truncated or query is not available, use existing result rows
+    const needsFullFetch = Boolean(
+      result.query && (result.isTruncated || (result.totalAvailableRows && result.totalAvailableRows > result.rows.length) || result.rowCount >= 1000)
     );
-    const csv = [header, ...csvRows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `query_result_${Date.now()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+
+    if (!needsFullFetch || !result.query) {
+      return { columns: result.columns, rows: result.rows };
+    }
+
+    setExportStatusText('Preparing export (fetching full dataset)...');
+    try {
+      // Execute query with maxRows = 100000 for complete export set
+      const fullRes = await DatabaseApiClient.executeQuery(result.query, 100000);
+      if (fullRes.status === 'success' && fullRes.rows && fullRes.rows.length > 0) {
+        return { columns: fullRes.columns, rows: fullRes.rows };
+      }
+    } catch (e) {
+      console.warn('Full export fetch failed, falling back to cached rows', e);
+    }
+
+    return { columns: result.columns, rows: result.rows };
   };
 
-  const exportExcel = () => {
-    if (!result?.rows || !result.columns || result.rows.length === 0) return;
+  const exportCsv = async () => {
+    if (!result?.rows || !result.columns || isExporting) return;
+    setIsExporting(true);
+    setExportError(null);
+    setExportStatusText('Preparing CSV export...');
+
+    try {
+      const { columns: exportCols, rows: exportRows } = await getFullExportResult();
+      if (exportRows.length === 0) return;
+
+      const colNames = exportCols.map(c => c.name);
+      const header = colNames.map(c => `"${c.replace(/"/g, '""')}"`).join(',');
+      const csvRows = exportRows.map(row =>
+        colNames
+          .map(col => {
+            const val = row[col];
+            if (val === null || val === undefined) return '""';
+            let str = typeof val === 'object' ? JSON.stringify(val) : String(val);
+            if (/^[=+\-@\t\r]/.test(str)) {
+              str = `'${str}`;
+            }
+            return `"${str.replace(/"/g, '""')}"`;
+          })
+          .join(',')
+      );
+      const csv = [header, ...csvRows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `query_result_${Date.now()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      setExportSuccessMessage(`Export completed successfully (${exportRows.length.toLocaleString()} rows).`);
+      setTimeout(() => setExportSuccessMessage(null), 3500);
+    } catch (err: any) {
+      setExportError(err.message || 'Failed to export CSV file.');
+    } finally {
+      setIsExporting(false);
+      setExportStatusText(null);
+    }
+  };
+
+  const exportExcel = async () => {
+    if (!result?.rows || !result.columns || result.rows.length === 0 || isExporting) return;
+    setIsExporting(true);
     setIsExportingExcel(true);
     setExportError(null);
+    setExportStatusText('Preparing Excel export...');
+
     try {
+      const { columns: exportCols, rows: exportRows } = await getFullExportResult();
+      if (exportRows.length === 0) return;
+
       const tableSource = sourceName || ExcelExportService.extractTableFromSql(result.query);
       const filename = ExcelExportService.generateExcelFilename(tableSource || undefined);
-      ExcelExportService.exportQueryResultToExcel(result.columns, result.rows, {
+      ExcelExportService.exportQueryResultToExcel(exportCols, exportRows, {
         filename,
         sourceName: tableSource || undefined,
         sheetName: tableSource || 'Query Results'
       });
+
+      setExportSuccessMessage(`Export completed successfully (${exportRows.length.toLocaleString()} rows).`);
+      setTimeout(() => setExportSuccessMessage(null), 3500);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to export query results to Excel.';
-      console.error('Failed to export Excel file:', err);
       setExportError(msg);
     } finally {
+      setIsExporting(false);
       setIsExportingExcel(false);
+      setExportStatusText(null);
     }
   };
 
@@ -385,6 +443,34 @@ export const QueryResults: React.FC<QueryResultsProps> = ({
 
       {!isCollapsed && (
         <div id="query-results-content" className="flex-1 flex flex-col min-h-0 overflow-hidden">
+
+      {/* Exporting Loading Banner */}
+      {(isExporting || exportStatusText) && (
+        <div className="px-3.5 py-1.5 bg-indigo-950/70 border-b border-indigo-800/60 text-xs text-indigo-300 flex items-center space-x-2.5 flex-shrink-0 animate-pulse select-none">
+          <div className="w-3 h-3 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin flex-shrink-0" />
+          <span className="font-medium">{exportStatusText || 'Preparing export...'}</span>
+        </div>
+      )}
+
+      {/* Export Success Notification */}
+      {exportSuccessMessage && (
+        <div className="px-3.5 py-1.5 bg-emerald-950/70 border-b border-emerald-800/60 text-xs text-emerald-300 flex items-center space-x-2 flex-shrink-0 select-none">
+          <Check className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+          <span className="font-medium">{exportSuccessMessage}</span>
+        </div>
+      )}
+
+      {/* Preview Row Limit Informational Banner */}
+      {result && result.status === 'success' && (result.isTruncated || (result.totalAvailableRows && result.totalAvailableRows > result.rowCount)) && (
+        <div className="px-3.5 py-1 bg-amber-950/30 border-b border-amber-900/40 text-[11px] text-amber-300/90 flex items-center justify-between flex-wrap gap-2 flex-shrink-0 select-none">
+          <div className="flex items-center space-x-2">
+            <span className="font-semibold text-amber-400">Showing first {result.rowCount.toLocaleString()} rows</span>
+            <span className="text-amber-400/60">•</span>
+            <span>Total rows: {result.totalAvailableRows?.toLocaleString() || '1,000+'}</span>
+          </div>
+          <span className="text-slate-400 font-mono text-[10px]">Excel & CSV exports fetch full dataset</span>
+        </div>
+      )}
 
       {/* Excel Export Error Alert Banner */}
       {exportError && (

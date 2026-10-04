@@ -321,7 +321,7 @@ export class SQLiteAdapter extends AbstractDatabaseAdapter {
       throw new Error(validation.error || 'Query validation failed');
     }
 
-    const MAX_ALLOWED_ROWS = 10000;
+    const MAX_ALLOWED_ROWS = 100000;
     const requestedMax = options?.maxRows ? Math.min(Math.max(1, options.maxRows), MAX_ALLOWED_ROWS) : 1000;
     
     const startTime = Date.now();

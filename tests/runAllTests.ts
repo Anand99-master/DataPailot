@@ -49,6 +49,8 @@ import { runAnalysisStatisticalSummaryNumericTests } from './testAnalysisStatist
 import { runAnalysisSmartFieldMappingTests } from './testAnalysisSmartFieldMapping';
 import { runSqlModalExecutionBehaviorTests } from './testSqlModalExecutionBehavior';
 import { runDataCleaningSchemaFilteringTests } from './testDataCleaningSchemaFiltering';
+import { runDashboardChartDimensionMappingTests } from './testDashboardChartDimensionMapping';
+import { runPreviewVsExportSeparationTests } from './testPreviewVsExportSeparation';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -110,7 +112,9 @@ export const suites: TestGroup[] = [
   { name: '44. ANALYSIS TOOLKIT STATISTICAL SUMMARY (NUMERIC & SQLITE COMPATIBILITY)', runner: runAnalysisStatisticalSummaryNumericTests },
   { name: '45. ANALYSIS TOOLKIT SMART SEMANTIC FIELD MAPPING & SCORING MATRIX', runner: runAnalysisSmartFieldMappingTests },
   { name: '46. SELECT COLUMNS / GENERATED SQL MODAL EXECUTION BEHAVIOR', runner: runSqlModalExecutionBehaviorTests },
-  { name: '47. DATA CLEANING PAGE SCHEMA FILTERING & ISOLATION', runner: runDataCleaningSchemaFilteringTests }
+  { name: '47. DATA CLEANING PAGE SCHEMA FILTERING & ISOLATION', runner: runDataCleaningSchemaFilteringTests },
+  { name: '48. DASHBOARD CHART DIMENSION AND VALUE MAPPING MATRIX', runner: runDashboardChartDimensionMappingTests },
+  { name: '49. PREVIEW VS EXPORT SEPARATION & FULL DATASET EXPORT MATRIX', runner: runPreviewVsExportSeparationTests }
 ];
 
 async function runAll() {

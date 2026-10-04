@@ -371,8 +371,8 @@ export class PostgreSQLAdapter extends AbstractDatabaseAdapter {
       throw new Error(validation.error || 'Query validation failed');
     }
 
-    // Maximum result size protection (capped between 1 and 10,000 rows)
-    const MAX_ALLOWED_ROWS = 10000;
+    // Maximum result size protection (capped between 1 and 100,000 rows)
+    const MAX_ALLOWED_ROWS = 100000;
     const requestedMax = options?.maxRows ? Math.min(Math.max(1, options.maxRows), MAX_ALLOWED_ROWS) : 1000;
     const timeoutMs = options?.timeoutMs ? Math.min(Math.max(1000, options.timeoutMs), 60000) : 15000;
 

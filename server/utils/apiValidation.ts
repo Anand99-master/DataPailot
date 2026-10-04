@@ -57,7 +57,7 @@ export class ApiValidation {
   ): { maxRows: number; timeoutMs: number } {
     let rows = 1000;
     if (typeof maxRows === 'number' && !isNaN(maxRows) && maxRows > 0) {
-      rows = Math.min(Math.max(1, Math.floor(maxRows)), 10000);
+      rows = Math.min(Math.max(1, Math.floor(maxRows)), 100000);
     }
 
     let timeout = 15000;
