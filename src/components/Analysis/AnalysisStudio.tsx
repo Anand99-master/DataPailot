@@ -34,6 +34,7 @@ import {
 import { DatabaseApiClient } from '../../services/databaseApi';
 import { SqlPreviewModal } from './SqlPreviewModal';
 import { AnalysisHistoryDrawer } from './AnalysisHistoryDrawer';
+import { AnimatedDataIllustration } from './AnimatedDataIllustration';
 import { BasicOperationsBuilder } from './builders/BasicOperationsBuilder';
 import { FilterBuilder } from './builders/FilterBuilder';
 import { AggregationBuilder } from './builders/AggregationBuilder';
@@ -58,6 +59,7 @@ interface AnalysisStudioProps {
   selectedSchema?: string;
   onSelectSchema?: (schema: string) => void;
   schemas?: string[];
+  onOpenAiAssistant?: () => void;
 }
 
 const CATEGORIES: {
@@ -95,7 +97,8 @@ export const AnalysisStudio: React.FC<AnalysisStudioProps> = ({
   onAddToDashboard,
   selectedSchema: controlledSchema,
   onSelectSchema,
-  schemas = []
+  schemas = [],
+  onOpenAiAssistant
 }) => {
   const [activeCategory, setActiveCategory] = useState<AnalysisCategory>('BASIC');
   const [tableDetails, setTableDetails] = useState<TableDetailsResult | null>(null);
@@ -104,6 +107,14 @@ export const AnalysisStudio: React.FC<AnalysisStudioProps> = ({
   const [localSchema, setLocalSchema] = useState<string>('');
 
   const activeSchema = controlledSchema !== undefined ? controlledSchema : localSchema;
+
+  const handleOpenAi = () => {
+    if (onOpenAiAssistant) {
+      onOpenAiAssistant();
+    } else {
+      document.getElementById('btn-navbar-ai-assistant')?.click();
+    }
+  };
 
   const handleSchemaChange = (newSchema: string) => {
     setLocalSchema(newSchema);
@@ -397,9 +408,32 @@ export const AnalysisStudio: React.FC<AnalysisStudioProps> = ({
               <p className="text-xs text-rose-400">{detailsError}</p>
             </div>
           ) : !tableDetails ? (
-            <div className="h-64 flex flex-col items-center justify-center space-y-2 text-slate-500">
-              <TableIcon className="w-8 h-8 opacity-40" />
-              <p className="text-xs">Select a table to begin building analyses.</p>
+            <div className="py-6 flex flex-col items-center justify-center space-y-4 text-slate-400 px-4 animate-in fade-in duration-200">
+              <AnimatedDataIllustration className="w-full max-w-[420px] h-[260px] my-1" />
+
+              <div className="text-center space-y-1.5 max-w-sm">
+                <h3 className="text-base font-semibold text-white tracking-tight">
+                  Ready to analyze your data
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Select a table to begin building analyses.
+                </p>
+              </div>
+
+              {/* Capability Hint */}
+              <div className="text-[11px] font-mono text-slate-500 bg-slate-950/40 px-3.5 py-1.5 rounded-full border border-slate-800/80 tracking-wide">
+                Filter • Aggregate • Group • Calculate • Analyze
+              </div>
+
+              {/* Optional AI Hint */}
+              <button
+                type="button"
+                onClick={handleOpenAi}
+                className="group flex items-center space-x-1.5 text-xs text-indigo-400 hover:text-indigo-300 bg-indigo-950/40 hover:bg-indigo-900/50 px-3.5 py-1.5 rounded-lg border border-indigo-800/50 transition-colors shadow-sm mt-1 cursor-pointer"
+              >
+                <span className="text-indigo-400 group-hover:scale-110 transition-transform">✦</span>
+                <span>Start with AI Assistant</span>
+              </button>
             </div>
           ) : (
             <>
