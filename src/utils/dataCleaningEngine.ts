@@ -172,6 +172,64 @@ export class DataCleaningEngine {
   }
 
   /**
+   * Generates a normalized duplicate key for a row given target matching columns
+   */
+  public static getDuplicateRowKey(
+    row: Record<string, unknown>,
+    targetCols: string[]
+  ): string {
+    if (!targetCols || targetCols.length === 0) return '__EMPTY_KEY__';
+    return targetCols
+      .map(c => {
+        const val = row[c];
+        if (val === null || val === undefined) return '__NULL__';
+        if (typeof val === 'string') {
+          return val.trim();
+        }
+        return String(val);
+      })
+      .join('|~|');
+  }
+
+  /**
+   * Universal duplicate detection and analysis shared between UI estimator and pipeline engine
+   */
+  public static analyzeDuplicates(
+    rows: Record<string, unknown>[],
+    targetCols: string[],
+    keep: 'first' | 'last' = 'first'
+  ): { duplicateCount: number; duplicateIndices: number[]; uniqueCount: number } {
+    if (!rows || rows.length === 0) {
+      return { duplicateCount: 0, duplicateIndices: [], uniqueCount: 0 };
+    }
+
+    const seen = new Map<string, number>();
+    const duplicateIndices: number[] = [];
+
+    const rowList = keep === 'last' ? [...rows].reverse() : rows;
+
+    rowList.forEach((row, idx) => {
+      const realIndex = keep === 'last' ? rows.length - 1 - idx : idx;
+      const key = this.getDuplicateRowKey(row, targetCols);
+      if (seen.has(key)) {
+        duplicateIndices.push(realIndex);
+      } else {
+        seen.set(key, realIndex);
+      }
+    });
+
+    if (keep === 'last') {
+      duplicateIndices.reverse();
+    }
+
+    return {
+      duplicateCount: duplicateIndices.length,
+      duplicateIndices,
+      uniqueCount: seen.size
+    };
+  }
+
+  /**
    * 3. Remove Duplicate Rows
    */
   public static removeDuplicates(
@@ -183,24 +241,10 @@ export class DataCleaningEngine {
     const targetCols = rawCols && Array.isArray(rawCols) && rawCols.length > 0 ? rawCols : allColumns;
     const keep = params.keep || 'first';
 
-    const seen = new Map<string, Record<string, unknown>>();
-    const orderedKeys: string[] = [];
+    const { duplicateIndices } = this.analyzeDuplicates(rows, targetCols, keep);
+    const dupSet = new Set(duplicateIndices);
 
-    const rowList = keep === 'last' ? [...rows].reverse() : rows;
-
-    for (const row of rowList) {
-      const key = targetCols.map(c => String(row[c] ?? '__NULL__')).join('|~|');
-      if (!seen.has(key)) {
-        seen.set(key, row);
-        orderedKeys.push(key);
-      }
-    }
-
-    if (keep === 'last') {
-      orderedKeys.reverse();
-    }
-
-    return orderedKeys.map(k => seen.get(k)!);
+    return rows.filter((_, idx) => !dupSet.has(idx));
   }
 
   /**

@@ -41,14 +41,21 @@ export async function runDataCleaningDeduplicationPreviewTests(): Promise<TestRe
     });
   }
 
-  // 1. 512 rows + 430 detected duplicates => 82 cleaned rows
-  runTest('1. 512 rows + 430 duplicates yields exactly 82 cleaned rows', () => {
+  // 1. Specific key columns: 512 rows - 430 duplicates = 82 cleaned rows
+  runTest('1. Specific key columns: estimator (430) = pipeline rows removed (430), cleaned rows = 82', () => {
+    const targetCols = ['customer_name', 'email'];
+    const analysis = DataCleaningEngine.analyzeDuplicates(synthetic512Dataset, targetCols, 'first');
+
+    if (analysis.duplicateCount !== 430) {
+      throw new Error(`Expected estimator count 430, got ${analysis.duplicateCount}`);
+    }
+
     const step: TransformStep = {
       id: 'step_dedup_1',
       type: 'REMOVE_DUPLICATES',
       description: 'Remove duplicate rows on customer_name and email',
       params: {
-        columns: ['customer_name', 'email'],
+        columns: targetCols,
         keep: 'first'
       },
       enabled: true,
@@ -62,10 +69,46 @@ export async function runDataCleaningDeduplicationPreviewTests(): Promise<TestRe
     if (res.summary.rowsRemoved !== 430) {
       throw new Error(`Expected 430 rowsRemoved, got ${res.summary.rowsRemoved}`);
     }
+    if (res.summary.rowsModified !== 0) {
+      throw new Error(`Expected 0 rowsModified, got ${res.summary.rowsModified}`);
+    }
+    if (res.changedCells.length !== 0) {
+      throw new Error(`Expected 0 changedCells, got ${res.changedCells.length}`);
+    }
   });
 
-  // 2. Deduplication does not modify cell values
-  runTest('2. Deduplication does not modify cell values in retained rows', () => {
+  // 2. Exact match across all columns
+  runTest('2. Exact match across all columns (includes unique id): 0 duplicates removed', () => {
+    const allColNames = columns.map(c => c.name);
+    const analysis = DataCleaningEngine.analyzeDuplicates(synthetic512Dataset, allColNames, 'first');
+
+    if (analysis.duplicateCount !== 0) {
+      throw new Error(`Expected 0 duplicates for all columns including unique ID, got ${analysis.duplicateCount}`);
+    }
+
+    const step: TransformStep = {
+      id: 'step_dedup_all_cols',
+      type: 'REMOVE_DUPLICATES',
+      description: 'Remove exact duplicates across all columns',
+      params: {
+        columns: [],
+        keep: 'first'
+      },
+      enabled: true,
+      createdAt: new Date().toISOString()
+    };
+
+    const res = DataCleaningEngine.applyPipeline(synthetic512Dataset, columns, [step]);
+    if (res.cleanedRows.length !== 512) {
+      throw new Error(`Expected 512 cleaned rows, got ${res.cleanedRows.length}`);
+    }
+    if (res.summary.rowsRemoved !== 0) {
+      throw new Error(`Expected 0 rowsRemoved, got ${res.summary.rowsRemoved}`);
+    }
+  });
+
+  // 3. Deduplication does not modify cell values
+  runTest('3. Deduplication does not modify cell values in retained rows', () => {
     const step: TransformStep = {
       id: 'step_dedup_2',
       type: 'REMOVE_DUPLICATES',
@@ -88,8 +131,8 @@ export async function runDataCleaningDeduplicationPreviewTests(): Promise<TestRe
     }
   });
 
-  // 3. Modified cells = 0 for dedup-only operation
-  runTest('3. Modified cells count is 0 for deduplication-only pipeline', () => {
+  // 4. Modified cells = 0 for dedup-only operation
+  runTest('4. Modified cells count is 0 for deduplication-only pipeline in both standard & chunk engines', () => {
     const step: TransformStep = {
       id: 'step_dedup_3',
       type: 'REMOVE_DUPLICATES',
@@ -116,38 +159,6 @@ export async function runDataCleaningDeduplicationPreviewTests(): Promise<TestRe
     }
     if (chunkRes.summary.rowsModified !== 0) {
       throw new Error(`Expected 0 rowsModified in chunk processing, got ${chunkRes.summary.rowsModified}`);
-    }
-  });
-
-  // 4. Preview and duplicate estimator use identical matching logic
-  runTest('4. Estimator and preview engine produce identical row counts', () => {
-    const targetCols = ['customer_name', 'email'];
-    const seen = new Map<string, number>();
-    const dupIndices: number[] = [];
-
-    synthetic512Dataset.forEach((r, idx) => {
-      const key = targetCols.map(c => String(r[c] ?? '__NULL__')).join('|~|');
-      if (seen.has(key)) {
-        dupIndices.push(idx);
-      } else {
-        seen.set(key, idx);
-      }
-    });
-
-    const estimatedDups = dupIndices.length; // 430
-
-    const step: TransformStep = {
-      id: 'step_dedup_4',
-      type: 'REMOVE_DUPLICATES',
-      description: 'Deduplicate',
-      params: { columns: targetCols, keep: 'first' },
-      enabled: true,
-      createdAt: new Date().toISOString()
-    };
-
-    const res = DataCleaningEngine.applyPipeline(synthetic512Dataset, columns, [step]);
-    if (res.summary.rowsRemoved !== estimatedDups) {
-      throw new Error(`Estimator (${estimatedDups}) does not match preview rowsRemoved (${res.summary.rowsRemoved})`);
     }
   });
 

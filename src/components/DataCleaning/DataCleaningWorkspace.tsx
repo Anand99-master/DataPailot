@@ -134,12 +134,25 @@ export const DataCleaningWorkspace: React.FC<DataCleaningWorkspaceProps> = ({
     }
   }, [selectedSchema, activeSource]);
 
-  // Sync activeSource when dataset prop changes
+  // Sync activeSource when dataset prop changes and ensure full dataset rows are loaded
   useEffect(() => {
     if (dataset) {
       setActiveSource(dataset);
+      if (!(dataset as any).rows && dataset.datasetId) {
+        CleaningApiClient.getSourceDetails(dataset.datasetId)
+          .then(fullDs => {
+            if (fullDetailsMatch(fullDs)) {
+              setActiveSource(prev => prev && prev.datasetId === fullDs.datasetId ? fullDs : prev);
+            }
+          })
+          .catch(() => {});
+      }
     }
   }, [dataset]);
+
+  const fullDetailsMatch = (ds: ImportedDataset) => {
+    return ds && ds.datasetId && (ds as any).rows && (ds as any).rows.length > 0;
+  };
 
   // Load database table as cleaning source
   const handleSelectDatabaseTable = async (table: DiscoveredTable) => {

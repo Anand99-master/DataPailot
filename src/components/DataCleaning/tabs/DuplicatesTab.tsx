@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Copy, Trash2, Plus, CheckCircle2, AlertCircle } from 'lucide-react';
 import { ImportedDataset } from '../../../types/import';
 import { TransformStep } from '../../../types/cleaning';
+import { DataCleaningEngine } from '../../../utils/dataCleaningEngine';
 
 interface DuplicatesTabProps {
   dataset: ImportedDataset;
@@ -35,28 +36,21 @@ export const DuplicatesTab: React.FC<DuplicatesTabProps> = ({ dataset, onAddStep
       };
     }
 
-    const seen = new Map<string, number>();
-    const dupIndices: number[] = [];
+    const { duplicateCount, duplicateIndices } = DataCleaningEngine.analyzeDuplicates(
+      rowsToAnalyze,
+      targetCols,
+      keepStrategy
+    );
 
-    rowsToAnalyze.forEach((r: Record<string, unknown>, idx: number) => {
-      const key = targetCols.map(c => String(r[c] ?? '__NULL__')).join('|~|');
-      if (seen.has(key)) {
-        dupIndices.push(idx);
-      } else {
-        seen.set(key, idx);
-      }
-    });
-
-    const analyzedDups = dupIndices.length;
     const estimatedDups = (rowsToAnalyze.length < totalRows && rowsToAnalyze.length > 0)
-      ? Math.round((analyzedDups / rowsToAnalyze.length) * totalRows)
-      : analyzedDups;
+      ? Math.round((duplicateCount / rowsToAnalyze.length) * totalRows)
+      : duplicateCount;
 
     return {
       count: estimatedDups,
-      duplicateRows: dupIndices.slice(0, 10).map(idx => ({ idx, row: rowsToAnalyze[idx] }))
+      duplicateRows: duplicateIndices.slice(0, 10).map(idx => ({ idx, row: rowsToAnalyze[idx] }))
     };
-  }, [dataset, matchScope, selectedCols, profileDups, fullRows, totalRows]);
+  }, [dataset, matchScope, selectedCols, keepStrategy, profileDups, fullRows, totalRows]);
 
   const duplicateRate = totalRows > 0 ? Math.round((duplicateAnalysis.count / totalRows) * 1000) / 10 : 0;
 
