@@ -258,3 +258,32 @@ export interface SqlSnippet {
   createdAt?: string;
   updatedAt?: string;
 }
+
+export interface AiProviderCapabilities {
+  id: 'gemini' | 'openai' | 'ollama' | 'openrouter' | 'groq' | 'openai_compatible';
+  name: string;
+  requiresApiKey: boolean;
+  supportsBaseUrl: boolean;
+  defaultBaseUrl?: string;
+  defaultModel: string;
+  knownModels: string[];
+}
+
+export interface SanitizedAiProviderConfig {
+  providerId: 'gemini' | 'openai' | 'ollama' | 'openrouter' | 'groq' | 'openai_compatible';
+  providerName: string;
+  model: string;
+  baseUrl?: string;
+  hasApiKey: boolean;
+  requiresApiKey: boolean;
+  supportsBaseUrl: boolean;
+  isConfigured: boolean;
+  updatedAt?: string;
+}
+
+export interface AiModelInfo {
+  id: string;
+  name?: string;
+  description?: string;
+}
+

@@ -24,6 +24,7 @@ import { searchRoutes } from './server/api/searchRoutes';
 import { collaborationResourceRoutes } from './server/api/collaborationResourceRoutes';
 import { authMiddleware, correlationIdMiddleware } from './server/middleware/authMiddleware';
 import { isGeminiConfigured, GEMINI_MODEL } from './server/ai/geminiClient';
+import { AiProviderService } from './server/ai/AiProviderService';
 import { ConnectionManager } from './server/database/ConnectionManager';
 import { Logger } from './server/utils/logger';
 import { AuditLogger } from './server/utils/auditLogger';
@@ -54,12 +55,16 @@ function validateStartupConfiguration() {
     Logger.info(`Running in ${env} mode. Production infrastructure variables (DATABASE_URL, SESSION_SECRET) are optional; using local development / SQLite storage fallbacks.`);
   }
 
-  const aiReady = isGeminiConfigured();
-  if (aiReady) {
-    Logger.info('Gemini AI Assistant is configured and operational', { model: GEMINI_MODEL });
+  const aiConfig = AiProviderService.getSanitizedConfig();
+  if (aiConfig.isConfigured) {
+    Logger.info(`AI Assistant is configured and operational (${aiConfig.providerName})`, {
+      provider: aiConfig.providerId,
+      model: aiConfig.model,
+      baseUrl: aiConfig.baseUrl || undefined
+    });
   } else {
     Logger.warn(
-      'Gemini AI Assistant is not configured (GEMINI_API_KEY environment secret is not set). Read-only analytical SQL execution and schema introspection remain fully operational.'
+      `AI Assistant is not configured for provider '${aiConfig.providerName}'. Read-only analytical SQL execution and schema introspection remain fully operational.`
     );
   }
 

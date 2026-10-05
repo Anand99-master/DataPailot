@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { AiAssistantService } from '../ai/AiAssistantService';
-import { isGeminiConfigured, GEMINI_MODEL } from '../ai/geminiClient';
+import { AiProviderService } from '../ai/AiProviderService';
 import { getSessionId } from './connectionRoutes';
 import { ApiResponse } from '../utils/apiResponse';
 import { Logger } from '../utils/logger';
@@ -10,14 +10,101 @@ export const aiRoutes = Router();
 
 /**
  * GET /api/database/ai/status
- * Returns whether Gemini AI is configured on the server
+ * Returns active AI provider configuration and available providers
  */
 aiRoutes.get('/ai/status', (_req: Request, res: Response) => {
+  const config = AiProviderService.getSanitizedConfig();
   res.json({
     success: true,
-    configured: isGeminiConfigured(),
-    model: GEMINI_MODEL
+    configured: config.isConfigured,
+    model: config.model,
+    providerId: config.providerId,
+    providerName: config.providerName,
+    config,
+    providers: AiProviderService.listProviders()
   });
+});
+
+/**
+ * GET /api/database/ai/models
+ * Lists available models for a specified AI provider
+ */
+aiRoutes.get('/ai/models', async (req: Request, res: Response) => {
+  try {
+    const providerId = (req.query.providerId as string) || undefined;
+    const baseUrl = (req.query.baseUrl as string) || undefined;
+    const models = await AiProviderService.listModels({ providerId, baseUrl });
+    res.json({
+      success: true,
+      models
+    });
+  } catch (err: any) {
+    res.json({
+      success: true,
+      models: []
+    });
+  }
+});
+
+/**
+ * POST /api/database/ai/test-provider
+ * Tests connection to an AI provider without saving configuration
+ */
+aiRoutes.post('/ai/test-provider', async (req: Request, res: Response) => {
+  try {
+    const { providerId, model, apiKey, baseUrl } = req.body;
+    if (!providerId) {
+      ApiResponse.error(res, 400, 'INVALID_INPUT', 'providerId is required.');
+      return;
+    }
+
+    const testResult = await AiProviderService.testConnection({
+      providerId,
+      model,
+      apiKey,
+      baseUrl
+    });
+
+    res.json({
+      success: testResult.success,
+      latencyMs: testResult.latencyMs,
+      error: testResult.error
+    });
+  } catch (err: any) {
+    res.json({
+      success: false,
+      error: err?.message || 'Failed to test provider connection'
+    });
+  }
+});
+
+/**
+ * POST /api/database/ai/save-provider
+ * Saves and activates an AI provider configuration (API key encrypted server-side)
+ */
+aiRoutes.post('/api/database/ai/save-provider', async (req: Request, res: Response) => {
+  try {
+    const { providerId, model, apiKey, baseUrl } = req.body;
+
+    if (!providerId || !model || typeof providerId !== 'string' || typeof model !== 'string') {
+      ApiResponse.error(res, 400, 'INVALID_INPUT', 'providerId and model are required.');
+      return;
+    }
+
+    const updatedConfig = AiProviderService.saveConfig({
+      providerId: providerId as any,
+      model: model.trim(),
+      apiKey: apiKey !== undefined ? String(apiKey) : undefined,
+      baseUrl: baseUrl !== undefined ? String(baseUrl) : undefined
+    });
+
+    res.json({
+      success: true,
+      config: updatedConfig
+    });
+  } catch (err: any) {
+    ApiResponse.error(res, 500, 'SAVE_FAILED', err?.message || 'Failed to save AI provider configuration');
+  }
 });
 
 /**

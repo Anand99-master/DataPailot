@@ -57,6 +57,7 @@ import { runDataCleaningDeduplicationPreviewTests } from './testDataCleaningDedu
 import { runDataCleaningOutlierFullDatasetTests } from './testDataCleaningOutlierFullDataset';
 import { runSQLiteConnectionDisplayTests } from './testSQLiteConnectionDisplay';
 import { runGeminiModelConfigTests } from './testGeminiModelConfig';
+import { runAiProviderSystemTests } from './testAiProviderSystem';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -126,7 +127,8 @@ export const suites: TestGroup[] = [
   { name: '52. DATA CLEANING DEDUPLICATION PREVIEW & DIFF MATRIX', runner: runDataCleaningDeduplicationPreviewTests },
   { name: '53. DATA CLEANING OUTLIER DETECTION FULL DATASET MATRIX', runner: runDataCleaningOutlierFullDatasetTests },
   { name: '54. SQLITE CONNECTION DISPLAY METADATA MATRIX', runner: runSQLiteConnectionDisplayTests },
-  { name: '55. GEMINI 3.8 FLASH MODEL CONFIGURATION MATRIX', runner: runGeminiModelConfigTests }
+  { name: '55. GEMINI 3.8 FLASH MODEL CONFIGURATION MATRIX', runner: runGeminiModelConfigTests },
+  { name: '56. MULTI-PROVIDER AI SYSTEM & ENCRYPTION MATRIX', runner: runAiProviderSystemTests }
 ];
 
 async function runAll() {

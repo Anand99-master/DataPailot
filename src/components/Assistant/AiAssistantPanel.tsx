@@ -20,8 +20,10 @@ import {
   CheckCircle2,
   Sliders,
   X,
-  Code
+  Code,
+  Settings
 } from 'lucide-react';
+import { AiProviderSettingsModal } from '../Settings/AiProviderSettingsModal';
 import {
   DiscoveredTable,
   AiSqlGenerationResult,
@@ -84,33 +86,33 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   const [copiedSql, setCopiedSql] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Status of Gemini AI configuration
-  const [aiStatus, setAiStatus] = useState<AiStatus>({ configured: false, model: 'gemini-3.8-flash' });
+  // Status of Gemini / AI Provider configuration
+  const [aiStatus, setAiStatus] = useState<AiStatus & { providerId?: string; providerName?: string }>({
+    configured: false,
+    model: 'gemini-3.8-flash'
+  });
   const [checkingStatus, setCheckingStatus] = useState(true);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   // Active chat conversation
   const [messages, setMessages] = useState<AiMessage[]>([]);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
-  // Check AI configuration status on mount
-  useEffect(() => {
-    let mounted = true;
+  const refreshAiStatus = () => {
     DatabaseApiClient.getAiStatus()
       .then(st => {
-        if (mounted) {
-          setAiStatus(st);
-          setCheckingStatus(false);
-        }
+        setAiStatus(st);
+        setCheckingStatus(false);
       })
       .catch(() => {
-        if (mounted) {
-          setAiStatus({ configured: false, model: 'gemini-3.8-flash' });
-          setCheckingStatus(false);
-        }
+        setAiStatus({ configured: false, model: 'gemini-3.8-flash' });
+        setCheckingStatus(false);
       });
-    return () => {
-      mounted = false;
-    };
+  };
+
+  // Check AI configuration status on mount
+  useEffect(() => {
+    refreshAiStatus();
   }, []);
 
   // Auto-scroll chat to bottom on new messages
@@ -449,7 +451,9 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-slate-400 font-mono">Schema-Aware Copilot</p>
+            <p className="text-[10px] text-slate-400 font-mono truncate max-w-[170px]">
+              {aiStatus.providerName || 'Gemini'} ({aiStatus.model})
+            </p>
           </div>
         </div>
 
@@ -463,6 +467,14 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               Clear
             </button>
           )}
+          <button
+            onClick={() => setIsSettingsOpen(true)}
+            className="p-1.5 rounded text-slate-400 hover:text-indigo-300 hover:bg-slate-800 transition-colors"
+            title="Configure AI Provider & Model Settings"
+            aria-label="AI Provider Settings"
+          >
+            <Settings className="w-3.5 h-3.5" />
+          </button>
           <button
             onClick={onToggle}
             className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors"
@@ -837,9 +849,18 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
 
         <p className="text-[10px] text-slate-500 text-center mt-2 flex items-center justify-center gap-1">
           <HelpCircle className="w-3 h-3" />
-          <span>PostgreSQL read-only analytical mode</span>
+          <span>Read-only analytical mode</span>
         </p>
       </div>
+
+      {/* AI Provider Settings Modal */}
+      <AiProviderSettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        onConfigSaved={() => {
+          refreshAiStatus();
+        }}
+      />
     </aside>
   );
 };

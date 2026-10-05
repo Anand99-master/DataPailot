@@ -1,0 +1,10 @@
+{
+  "providerId": "gemini",
+  "model": "gemini-3.8-flash",
+  "encryptedApiKey": {
+    "iv": "002d0fb75d738e56860a2dbf",
+    "authTag": "f93adef303d4e0542fa696e4ad6ead13",
+    "ciphertext": "0eeffc2fdb4d98453a300c672515be857cd3466d75a6d300"
+  },
+  "updatedAt": "2026-10-05T11:21:13.588Z"
+}

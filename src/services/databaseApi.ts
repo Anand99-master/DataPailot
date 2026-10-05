@@ -11,6 +11,9 @@ import {
   AiExplainResultsResult,
   AiFixSqlResult,
   AiStatus,
+  AiProviderCapabilities,
+  SanitizedAiProviderConfig,
+  AiModelInfo,
   SavedDatabaseConnection,
   SaveConnectionInput,
   UpdateSavedConnectionInput
@@ -255,16 +258,75 @@ export class DatabaseApiClient {
     }
   }
 
-  // AI Assistant Services
-  public static async getAiStatus(): Promise<AiStatus> {
+  // AI Assistant & Provider Services
+  public static async getAiStatus(): Promise<AiStatus & { providerId?: string; providerName?: string; config?: SanitizedAiProviderConfig; providers?: AiProviderCapabilities[] }> {
     const res = await fetch('/api/database/ai/status', {
       headers: this.getHeaders()
     });
-    const data = await this.handleResponse<{ success: boolean; configured: boolean; model: string }>(res);
+    const data = await this.handleResponse<{
+      success: boolean;
+      configured: boolean;
+      model: string;
+      providerId?: string;
+      providerName?: string;
+      config?: SanitizedAiProviderConfig;
+      providers?: AiProviderCapabilities[];
+    }>(res);
     return {
       configured: Boolean(data.configured),
-      model: data.model || 'gemini-3.8-flash'
+      model: data.model || 'gemini-3.8-flash',
+      providerId: data.providerId || 'gemini',
+      providerName: data.providerName || 'Google Gemini',
+      config: data.config,
+      providers: data.providers
     };
+  }
+
+  public static async getAiModels(providerId?: string, baseUrl?: string): Promise<AiModelInfo[]> {
+    const params = new URLSearchParams();
+    if (providerId) params.set('providerId', providerId);
+    if (baseUrl) params.set('baseUrl', baseUrl);
+
+    const res = await fetch(`/api/database/ai/models?${params.toString()}`, {
+      headers: this.getHeaders()
+    });
+    const data = await this.handleResponse<{ success: boolean; models: AiModelInfo[] }>(res);
+    return data.models || [];
+  }
+
+  public static async testAiProvider(data: {
+    providerId: string;
+    model?: string;
+    apiKey?: string;
+    baseUrl?: string;
+  }): Promise<{ success: boolean; latencyMs?: number; error?: string }> {
+    const res = await fetch('/api/database/ai/test-provider', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...this.getHeaders()
+      },
+      body: JSON.stringify(data)
+    });
+    return await this.handleResponse<{ success: boolean; latencyMs?: number; error?: string }>(res);
+  }
+
+  public static async saveAiProvider(data: {
+    providerId: string;
+    model: string;
+    apiKey?: string;
+    baseUrl?: string;
+  }): Promise<SanitizedAiProviderConfig> {
+    const res = await fetch('/api/database/ai/save-provider', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...this.getHeaders()
+      },
+      body: JSON.stringify(data)
+    });
+    const result = await this.handleResponse<{ success: boolean; config: SanitizedAiProviderConfig }>(res);
+    return result.config;
   }
 
   public static async generateSqlWithAi(
