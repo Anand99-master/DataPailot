@@ -1,7 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { X, Search, Star, FileCode2, Copy, Trash2, Edit2, Play, Plus, BookTemplate } from 'lucide-react';
 import { SqlSnippet, DiscoveredTable, TableDetailsResult } from '../../types/database';
 import { useSnippets } from '../../hooks/useSnippets';
+import { VisualizationQueryBuilder } from '../../services/visualizationQueryBuilder';
 
 interface SnippetLibraryModalProps {
   isOpen: boolean;
@@ -9,6 +10,8 @@ interface SnippetLibraryModalProps {
   onInsert: (sql: string) => void;
   tables?: DiscoveredTable[];
   tableDetailsCache?: Record<string, TableDetailsResult>;
+  selectedSchema?: string;
+  dialect?: string;
 }
 
 export const SnippetLibraryModal: React.FC<SnippetLibraryModalProps> = ({
@@ -16,7 +19,9 @@ export const SnippetLibraryModal: React.FC<SnippetLibraryModalProps> = ({
   onClose,
   onInsert,
   tables = [],
-  tableDetailsCache = {}
+  tableDetailsCache = {},
+  selectedSchema,
+  dialect = 'postgresql'
 }) => {
   const { snippets, toggleFavorite, addSnippet, updateSnippet, deleteSnippet } = useSnippets();
   
@@ -30,6 +35,41 @@ export const SnippetLibraryModal: React.FC<SnippetLibraryModalProps> = ({
   // Configuration state for placeholders
   const [configuringSnippet, setConfiguringSnippet] = useState<SqlSnippet | null>(null);
   const [placeholderValues, setPlaceholderValues] = useState<Record<string, string>>({});
+
+  // 1. Schema-aware table filtering
+  const schemaFilteredTables = useMemo(() => {
+    if (!selectedSchema || selectedSchema === 'ALL') {
+      return tables;
+    }
+    return tables.filter(t => t.schema === selectedSchema);
+  }, [tables, selectedSchema]);
+
+  // Dialect-aware table identifier formatter
+  const formatTableIdentifier = (t: DiscoveredTable) => {
+    const sQuote = VisualizationQueryBuilder.quoteIdentifier(t.schema, dialect);
+    const tQuote = VisualizationQueryBuilder.quoteIdentifier(t.name, dialect);
+    return `${sQuote}.${tQuote}`;
+  };
+
+  // Handle global schema selection changes while snippet configuration modal is open
+  useEffect(() => {
+    if (!configuringSnippet) return;
+    setPlaceholderValues(prev => {
+      let changed = false;
+      const next = { ...prev };
+      Object.keys(next).forEach(key => {
+        if (key.includes('table')) {
+          const currentVal = next[key];
+          const exists = schemaFilteredTables.some(t => formatTableIdentifier(t) === currentVal);
+          if (!exists) {
+            next[key] = schemaFilteredTables[0] ? formatTableIdentifier(schemaFilteredTables[0]) : '';
+            changed = true;
+          }
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [schemaFilteredTables, configuringSnippet, dialect]);
 
   const categories = useMemo(() => {
     const cats = new Set<string>();
@@ -50,17 +90,24 @@ export const SnippetLibraryModal: React.FC<SnippetLibraryModalProps> = ({
 
     if (searchTerm) {
       const lower = searchTerm.toLowerCase();
+      const matchingTableNames = schemaFilteredTables.filter(t =>
+        t.name.toLowerCase().includes(lower) ||
+        t.schema.toLowerCase().includes(lower) ||
+        `${t.schema}.${t.name}`.toLowerCase().includes(lower)
+      );
+
       result = result.filter(s => 
         s.name.toLowerCase().includes(lower) || 
         s.description.toLowerCase().includes(lower) ||
         s.sql.toLowerCase().includes(lower) ||
         s.category.toLowerCase().includes(lower) ||
-        (s.prefix && s.prefix.toLowerCase().includes(lower))
+        (s.prefix && s.prefix.toLowerCase().includes(lower)) ||
+        (s.sql.includes('{{table}}') && matchingTableNames.length > 0)
       );
     }
 
     return result;
-  }, [snippets, searchTerm, filterFavorite, selectedCategory]);
+  }, [snippets, searchTerm, filterFavorite, selectedCategory, schemaFilteredTables]);
 
   const handleStartInsert = (snippet: SqlSnippet) => {
     // Check for placeholders
@@ -68,9 +115,9 @@ export const SnippetLibraryModal: React.FC<SnippetLibraryModalProps> = ({
     if (placeholders && placeholders.length > 0) {
       const initialValues: Record<string, string> = {};
       
-      // Auto-populate with first table if available
-      const defaultTable = tables[0]?.name || '';
-      const defaultTableSchema = tables[0]?.schema === 'public' ? defaultTable : (tables[0] ? `"${tables[0].schema}"."${tables[0].name}"` : '');
+      // Auto-populate with first schema-filtered table if available
+      const defaultTable = schemaFilteredTables[0];
+      const defaultTableSchema = defaultTable ? formatTableIdentifier(defaultTable) : '';
       
       placeholders.forEach(p => {
         const key = p.replace(/[{}]/g, '');
@@ -119,17 +166,22 @@ export const SnippetLibraryModal: React.FC<SnippetLibraryModalProps> = ({
 
   // Helper for rendering dropdowns for variables
   const renderVariableInput = (key: string, value: string) => {
-    if (key.includes('table') && tables.length > 0) {
+    if (key.includes('table') && schemaFilteredTables.length > 0) {
       return (
         <select
           value={value}
           onChange={e => setPlaceholderValues(prev => ({ ...prev, [key]: e.target.value }))}
-          className="w-full bg-slate-950 border border-slate-700 text-sm text-white rounded-md px-3 py-2"
+          className="w-full bg-slate-950 border border-slate-700 text-sm text-white rounded-md px-3 py-2 font-mono"
         >
           <option value="">Select a table...</option>
-          {tables.map(t => {
-            const val = t.schema === 'public' ? t.name : `"${t.schema}"."${t.name}"`;
-            return <option key={val} value={val}>{val}</option>;
+          {schemaFilteredTables.map(t => {
+            const val = formatTableIdentifier(t);
+            const label = `${t.schema}.${t.name}`;
+            return (
+              <option key={`${t.schema}.${t.name}`} value={val}>
+                {label} ({val})
+              </option>
+            );
           })}
         </select>
       );
@@ -138,22 +190,34 @@ export const SnippetLibraryModal: React.FC<SnippetLibraryModalProps> = ({
     // For column, if we have a table selected in placeholderValues, try to show its columns
     const tableKey = Object.keys(placeholderValues).find(k => k.includes('table'));
     if (tableKey && placeholderValues[tableKey]) {
-      const tableName = placeholderValues[tableKey].replace(/"/g, ''); // simplified
-      // find in cache
-      const cacheKey = Object.keys(tableDetailsCache).find(k => k.endsWith(tableName));
-      if (cacheKey && tableDetailsCache[cacheKey]) {
-        return (
-          <select
-            value={value}
-            onChange={e => setPlaceholderValues(prev => ({ ...prev, [key]: e.target.value }))}
-            className="w-full bg-slate-950 border border-slate-700 text-sm text-white rounded-md px-3 py-2"
-          >
-            <option value="">Select a column...</option>
-            {tableDetailsCache[cacheKey].columns.map(c => (
-              <option key={c.name} value={c.name}>{c.name}</option>
-            ))}
-          </select>
-        );
+      const selectedVal = placeholderValues[tableKey];
+      const matchedTable = schemaFilteredTables.find(t => formatTableIdentifier(t) === selectedVal) ||
+        tables.find(t => formatTableIdentifier(t) === selectedVal);
+
+      if (matchedTable) {
+        const cacheKey = `${matchedTable.schema}.${matchedTable.name}`;
+        const details = tableDetailsCache[cacheKey] || 
+          Object.values(tableDetailsCache).find(d => d.name === matchedTable.name && d.schema === matchedTable.schema);
+
+        if (details && details.columns && details.columns.length > 0) {
+          return (
+            <select
+              value={value}
+              onChange={e => setPlaceholderValues(prev => ({ ...prev, [key]: e.target.value }))}
+              className="w-full bg-slate-950 border border-slate-700 text-sm text-white rounded-md px-3 py-2 font-mono"
+            >
+              <option value="">Select a column...</option>
+              {details.columns.map(c => {
+                const quotedCol = VisualizationQueryBuilder.quoteIdentifier(c.name, dialect);
+                return (
+                  <option key={c.name} value={quotedCol}>
+                    {c.name} ({c.dataType})
+                  </option>
+                );
+              })}
+            </select>
+          );
+        }
       }
     }
 

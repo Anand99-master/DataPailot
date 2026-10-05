@@ -1,5 +1,6 @@
 import { SqlSnippet } from '../src/types/database';
 import { BUILT_IN_SNIPPETS } from '../src/hooks/useSnippets';
+import { VisualizationQueryBuilder } from '../src/services/visualizationQueryBuilder';
 
 export function runSqlSnippetsTests() {
   const results: { name: string; passed: boolean; error?: string }[] = [];
@@ -50,11 +51,47 @@ export function runSqlSnippetsTests() {
   const catResults = allSnippets.filter(s => s.category === 'Aggregation');
   assertTest('Category filter', catResults.length > 0 && catResults.every(s => s.category === 'Aggregation'), 'Category filter failed');
 
-  // 8. Schema-aware placeholder handling simulation
+  // 8. Schema-aware placeholder handling simulation across dialects
+  const sampleTablePg = { schema: 'analytics_practice', name: 'orders', type: 'BASE TABLE' };
+  const sampleTablePublic = { schema: 'public', name: 'orders', type: 'BASE TABLE' };
+
+  const formatPg = `${VisualizationQueryBuilder.quoteIdentifier(sampleTablePg.schema, 'postgresql')}.${VisualizationQueryBuilder.quoteIdentifier(sampleTablePg.name, 'postgresql')}`;
+  const formatPublicPg = `${VisualizationQueryBuilder.quoteIdentifier(sampleTablePublic.schema, 'postgresql')}.${VisualizationQueryBuilder.quoteIdentifier(sampleTablePublic.name, 'postgresql')}`;
+  
+  assertTest('PostgreSQL schema-aware table formatting', formatPg === '"analytics_practice"."orders"', 'PostgreSQL schema table format mismatch');
+  assertTest('PostgreSQL public schema table formatting', formatPublicPg === '"public"."orders"', 'PostgreSQL public schema table format mismatch');
+
+  const formatMysql = `${VisualizationQueryBuilder.quoteIdentifier(sampleTablePg.schema, 'mysql')}.${VisualizationQueryBuilder.quoteIdentifier(sampleTablePg.name, 'mysql')}`;
+  assertTest('MySQL schema-aware table formatting', formatMysql === '`analytics_practice`.`orders`', 'MySQL schema table format mismatch');
+
+  const formatMssql = `${VisualizationQueryBuilder.quoteIdentifier(sampleTablePg.schema, 'mssql')}.${VisualizationQueryBuilder.quoteIdentifier(sampleTablePg.name, 'mssql')}`;
+  assertTest('SQL Server schema-aware table formatting', formatMssql === '[analytics_practice].[orders]', 'SQL Server schema table format mismatch');
+
+  // Schema filtering test
+  const allTablesList = [
+    { schema: 'public', name: 'customers', type: 'BASE TABLE' },
+    { schema: 'public', name: 'orders', type: 'BASE TABLE' },
+    { schema: 'analytics_practice', name: 'customers', type: 'BASE TABLE' },
+    { schema: 'analytics_practice', name: 'orders', type: 'BASE TABLE' }
+  ];
+
+  const filterBySchema = (schema: string) => {
+    if (!schema || schema === 'ALL') return allTablesList;
+    return allTablesList.filter(t => t.schema === schema);
+  };
+
+  assertTest('Global schema filter "analytics_practice"', filterBySchema('analytics_practice').length === 2 && filterBySchema('analytics_practice').every(t => t.schema === 'analytics_practice'), 'Global schema filtering failed');
+  assertTest('Global schema filter "ALL"', filterBySchema('ALL').length === 4, 'ALL schema filtering failed');
+
+  // Duplicate table names across schemas handling
+  const publicCust = filterBySchema('ALL').find(t => t.schema === 'public' && t.name === 'customers')!;
+  const analyticsCust = filterBySchema('ALL').find(t => t.schema === 'analytics_practice' && t.name === 'customers')!;
+  assertTest('Distinguish duplicate table names across schemas', `${publicCust.schema}.${publicCust.name}` !== `${analyticsCust.schema}.${analyticsCust.name}`, 'Duplicate table keys matched');
+
   const rawSql = 'SELECT * FROM {{table}} WHERE {{column}} = 1';
-  let processedSql = rawSql.replace(/\{\{table\}\}/g, '"public"."orders"');
-  processedSql = processedSql.replace(/\{\{column\}\}/g, 'status');
-  assertTest('Schema-aware placeholders', processedSql === 'SELECT * FROM "public"."orders" WHERE status = 1', 'Failed to process placeholders');
+  let processedSql = rawSql.replace(/\{\{table\}\}/g, formatPg);
+  processedSql = processedSql.replace(/\{\{column\}\}/g, VisualizationQueryBuilder.quoteIdentifier('status', 'postgresql'));
+  assertTest('Schema-aware placeholders insertion', processedSql === 'SELECT * FROM "analytics_practice"."orders" WHERE "status" = 1', 'Failed to process schema placeholders');
 
   // 9. Read-only guard applies to custom snippets (simulate client rejection of mutating SQL)
   // Our backend API handles this, but conceptually snippets inserted are still passed to executeQuery which verifies it

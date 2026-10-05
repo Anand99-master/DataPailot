@@ -49,6 +49,7 @@ interface SqlEditorProps {
   isSaved?: boolean;
   isModified?: boolean;
   onRevertQuery?: () => void;
+  selectedSchema?: string;
   dialect?: string;
 }
 
@@ -73,6 +74,7 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
   isSaved,
   isModified,
   onRevertQuery,
+  selectedSchema,
   dialect = 'postgresql'
 }) => {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -679,6 +681,8 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
         onInsert={insertSnippet}
         tables={tables}
         tableDetailsCache={tableDetailsCache}
+        selectedSchema={selectedSchema}
+        dialect={dialect}
       />
     </div>
   );

@@ -27,7 +27,7 @@ export class VisualizationQueryBuilder {
     if (dialect === 'mysql') {
       return `\`${identifier.replace(/`/g, '``')}\``;
     }
-    if (dialect === 'mssql') {
+    if (dialect === 'mssql' || dialect === 'sqlserver') {
       return `[${identifier.replace(/\]/g, ']]')}]`;
     }
 

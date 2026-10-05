@@ -1123,6 +1123,7 @@ SELECT table_name, table_type FROM information_schema.tables WHERE table_schema 
                 onNavigateToVisualization={() => setActiveWorkspaceView('visualization')}
                 onAddToDashboardFromResults={handleAddToDashboardFromResults}
                 selectedTable={selectedTable}
+                selectedSchema={selectedSchema}
                 dialect={connection?.type || 'postgresql'}
               />
             ) : activeWorkspaceView === 'analysis' ? (

@@ -51,6 +51,7 @@ interface SqlWorkspaceProps {
   onNavigateToVisualization: () => void;
   onAddToDashboardFromResults: (result: QueryExecutionResult) => void;
   selectedTable: DiscoveredTable | null;
+  selectedSchema?: string;
   dialect?: string;
 }
 
@@ -86,6 +87,7 @@ export const SqlWorkspace: React.FC<SqlWorkspaceProps> = ({
   onNavigateToVisualization,
   onAddToDashboardFromResults,
   selectedTable,
+  selectedSchema,
   dialect = 'postgresql'
 }) => {
   // Split ratio: percentage of vertical height allocated to the SQL Editor (15% to 85%)
@@ -243,6 +245,7 @@ export const SqlWorkspace: React.FC<SqlWorkspaceProps> = ({
             onClearHistory={onClearHistory}
             tables={tables}
             tableDetailsCache={tableDetailsCache}
+            selectedSchema={selectedSchema}
             dialect={dialect}
           />
         </div>
