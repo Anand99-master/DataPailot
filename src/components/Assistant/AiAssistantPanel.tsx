@@ -210,7 +210,17 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       clearTimeout(timerGen);
       clearTimeout(timerVal);
 
-      if (result.clarificationNeeded) {
+      if (result.intent === 'CONVERSATIONAL' || result.intent === 'HELP') {
+        setPanelState('idle');
+        const assistantMsg: AiMessage = {
+          id: String(Date.now() + 1),
+          role: 'assistant',
+          content: result.conversationalResponse || result.explanation || result.understanding,
+          timestamp: new Date().toISOString(),
+          type: 'text'
+        };
+        setMessages(prev => [...prev, assistantMsg]);
+      } else if (result.clarificationNeeded) {
         setPanelState('needs_clarification');
         const assistantMsg: AiMessage = {
           id: String(Date.now() + 1),
@@ -596,7 +606,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                       {msg.type === 'explanation' && 'SQL Explanation'}
                       {msg.type === 'result_explanation' && 'Result Summary'}
                       {msg.type === 'error_fix' && 'Suggested SQL Fix'}
-                      {(!msg.type || msg.type === 'text') && 'AI Response'}
+                      {(!msg.type || msg.type === 'text') && 'DataPilot Assistant'}
                     </span>
                   </div>
                   <span className="text-[10px] text-slate-500 font-mono">

@@ -166,6 +166,8 @@ export interface QueryHistoryItem {
 }
 
 // Phase 4: Schema-Aware AI Assistant Types
+export type AiUserIntent = 'DATA_QUERY' | 'CONVERSATIONAL' | 'HELP' | 'AMBIGUOUS';
+
 export interface AiSqlGenerationResult {
   understanding: string;
   sql: string;
@@ -177,6 +179,8 @@ export interface AiSqlGenerationResult {
   clarificationQuestion?: string;
   clarificationOptions?: string[];
   validationPassed: boolean;
+  intent?: AiUserIntent;
+  conversationalResponse?: string;
 }
 
 export interface AiExplainSqlResult {

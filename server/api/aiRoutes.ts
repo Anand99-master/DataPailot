@@ -150,6 +150,22 @@ aiRoutes.post('/ai/generate-sql', async (req: Request, res: Response) => {
         tablesUsed: result.tablesUsed,
         durationMs
       });
+    } else if (result.intent === 'CONVERSATIONAL' || result.intent === 'HELP') {
+      AuditLogger.record({
+        type: 'AI_CONVERSATION',
+        sessionId,
+        status: 'success',
+        durationMs,
+        details: { intent: result.intent }
+      });
+    } else if (result.clarificationNeeded) {
+      AuditLogger.record({
+        type: 'AI_CLARIFICATION_REQUESTED',
+        sessionId,
+        status: 'success',
+        durationMs,
+        details: { question: result.clarificationQuestion }
+      });
     } else {
       AuditLogger.record({
         type: 'AI_SQL_REJECTED',

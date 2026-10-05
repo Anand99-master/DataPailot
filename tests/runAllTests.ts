@@ -58,6 +58,7 @@ import { runDataCleaningOutlierFullDatasetTests } from './testDataCleaningOutlie
 import { runSQLiteConnectionDisplayTests } from './testSQLiteConnectionDisplay';
 import { runGeminiModelConfigTests } from './testGeminiModelConfig';
 import { runAiProviderSystemTests } from './testAiProviderSystem';
+import { runAiIntentRoutingTests } from './testAiIntentRouting';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -128,7 +129,8 @@ export const suites: TestGroup[] = [
   { name: '53. DATA CLEANING OUTLIER DETECTION FULL DATASET MATRIX', runner: runDataCleaningOutlierFullDatasetTests },
   { name: '54. SQLITE CONNECTION DISPLAY METADATA MATRIX', runner: runSQLiteConnectionDisplayTests },
   { name: '55. GEMINI 3.8 FLASH MODEL CONFIGURATION MATRIX', runner: runGeminiModelConfigTests },
-  { name: '56. MULTI-PROVIDER AI SYSTEM & ENCRYPTION MATRIX', runner: runAiProviderSystemTests }
+  { name: '56. MULTI-PROVIDER AI SYSTEM & ENCRYPTION MATRIX', runner: runAiProviderSystemTests },
+  { name: '57. AI INTENT CLASSIFICATION & CONVERSATIONAL ROUTING MATRIX', runner: runAiIntentRoutingTests }
 ];
 
 async function runAll() {

@@ -4,6 +4,7 @@ import { SchemaValidator } from './SchemaValidator';
 import { QuerySafetyValidator } from '../database/QuerySafetyValidator';
 import { ConnectionManager } from '../database/ConnectionManager';
 import { Logger } from '../utils/logger';
+import { IntentClassificationService, AiIntentType } from './IntentClassificationService';
 
 export interface SqlGenerationRequest {
   question: string;
@@ -27,6 +28,8 @@ export interface SqlGenerationResponse {
   clarificationQuestion?: string;
   clarificationOptions?: string[];
   validationPassed: boolean;
+  intent?: AiIntentType;
+  conversationalResponse?: string;
 }
 
 export interface ExplainSqlResponse {
@@ -62,6 +65,54 @@ export class AiAssistantService {
   * Generates schema-aware read-only SQL from natural language
    */
   public static async generateSql(request: SqlGenerationRequest): Promise<SqlGenerationResponse> {
+    // 0. Intent Classification: check if message is CONVERSATIONAL, HELP, or AMBIGUOUS
+    const classification = IntentClassificationService.classify(request.question);
+
+    if (classification.intent === 'CONVERSATIONAL') {
+      return {
+        understanding: classification.response || 'Hi! 👋 What would you like to analyze?',
+        sql: '',
+        tablesUsed: [],
+        explanation: classification.response || 'Hi! 👋 What would you like to analyze?',
+        assumptions: [],
+        warnings: [],
+        intent: 'CONVERSATIONAL',
+        conversationalResponse: classification.response,
+        validationPassed: true
+      };
+    }
+
+    if (classification.intent === 'HELP') {
+      return {
+        understanding: 'DataPilot Help',
+        sql: '',
+        tablesUsed: [],
+        explanation: classification.response || 'Here is how to use DataPilot features.',
+        assumptions: [],
+        warnings: [],
+        intent: 'HELP',
+        conversationalResponse: classification.response,
+        validationPassed: true
+      };
+    }
+
+    if (classification.intent === 'AMBIGUOUS') {
+      return {
+        understanding: request.question,
+        sql: '',
+        tablesUsed: [],
+        explanation: classification.clarificationQuestion || 'Please clarify your request.',
+        assumptions: [],
+        warnings: [],
+        clarificationNeeded: true,
+        clarificationQuestion: classification.clarificationQuestion,
+        clarificationOptions: classification.clarificationOptions || [],
+        intent: 'AMBIGUOUS',
+        validationPassed: true
+      };
+    }
+
+    // 1. DATA_QUERY: Check AI configuration
     if (!isGeminiConfigured()) {
       throw new Error(
         'AI service is not configured. Please set the GEMINI_API_KEY environment secret in the Settings panel.'
@@ -532,10 +583,12 @@ CRITICAL SYSTEM INSTRUCTIONS:
    - Apply reasonable LIMIT clauses (e.g., LIMIT 100) if user asks for top/bottom or large queries, unless aggregating.
 
 3. AMBIGUITY HANDLING:
-   - If the user's question is fundamentally ambiguous (e.g. "Show me sales" when there are multiple metrics like order_amount, quantity, or profit), set:
+   - NEVER generate generic fallback queries (such as SELECT * FROM table LIMIT 100) when the question is vague, conversational, or ambiguous.
+   - If the user's question is ambiguous, underspecified, or lacks specific metrics/dimensions, set:
      "clarificationNeeded": true,
      "clarificationQuestion": "What would you like to analyze: revenue, quantity, or number of orders?",
-     "clarificationOptions": ["Revenue", "Order Count", "Units Sold"]
+     "clarificationOptions": ["Revenue", "Order Count", "Units Sold"],
+     "sql": ""
    - If the intent is sufficiently clear, generate the SQL directly without asking.
 
 Return a JSON object conforming to this exact structure:
