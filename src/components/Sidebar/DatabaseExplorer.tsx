@@ -22,6 +22,7 @@ import {
   Filter
 } from 'lucide-react';
 import { SanitizedConnectionInfo, DiscoveredTable, TableDetailsResult } from '../../types/database';
+import { extractSqliteFilename } from '../../utils/sqlitePathUtils';
 import { DataPilotLogo } from '../common/DataPilotLogo';
 import { ImportedDataset } from '../../types/import';
 import { TableDetailsPanel } from './TableDetailsPanel';
@@ -205,7 +206,9 @@ export const DatabaseExplorer: React.FC<DatabaseExplorerProps> = ({
               <div className="flex items-center space-x-2 truncate">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
                 <span className="text-xs font-semibold text-white truncate">
-                  {connection?.database}
+                  {connection?.type === 'sqlite'
+                    ? extractSqliteFilename(connection?.database || connection?.filePath)
+                    : connection?.database}
                 </span>
               </div>
               <span className="text-[9px] px-1.5 py-0.2 bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 rounded font-mono uppercase font-bold">
@@ -213,7 +216,11 @@ export const DatabaseExplorer: React.FC<DatabaseExplorerProps> = ({
               </span>
             </div>
             <div className="text-[10px] text-slate-400 font-mono flex items-center justify-between">
-              <span className="truncate">{connection?.username}@{connection?.host}:{connection?.port}</span>
+              <span className="truncate">
+                {connection?.type === 'sqlite'
+                  ? 'SQLite'
+                  : `${connection?.username}@${connection?.host}:${connection?.port}`}
+              </span>
               {connection?.ssl && <span className="text-emerald-400 text-[9px] font-bold">SSL</span>}
             </div>
           </div>

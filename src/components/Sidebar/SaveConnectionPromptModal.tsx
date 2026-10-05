@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Database, ShieldCheck, Check, X, Bookmark, Loader2 } from 'lucide-react';
 import { DatabaseApiClient } from '../../services/databaseApi';
 import { SanitizedConnectionInfo, SavedDatabaseConnection } from '../../types/database';
+import { extractSqliteFilename } from '../../utils/sqlitePathUtils';
 
 interface SaveConnectionPromptModalProps {
   isOpen: boolean;
@@ -97,10 +98,18 @@ export const SaveConnectionPromptModal: React.FC<SaveConnectionPromptModalProps>
           </div>
           <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 text-xs font-mono text-slate-400 flex items-center justify-between">
             <div className="truncate">
-              <span className="font-semibold text-emerald-300">{connectionInfo.database}</span>
+              <span className="font-semibold text-emerald-300">
+                {connectionInfo.type === 'sqlite'
+                  ? extractSqliteFilename(connectionInfo.database || connectionInfo.filePath)
+                  : connectionInfo.database}
+              </span>
               <span className="text-slate-500 ml-1.5 font-sans">({connectionInfo.type})</span>
             </div>
-            <span className="text-[11px] text-slate-500">{connectionInfo.username}@{connectionInfo.host}</span>
+            <span className="text-[11px] text-slate-500">
+              {connectionInfo.type === 'sqlite'
+                ? 'SQLite'
+                : `${connectionInfo.username}@${connectionInfo.host}`}
+            </span>
           </div>
         </div>
 

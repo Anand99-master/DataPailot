@@ -59,6 +59,7 @@ export interface SanitizedConnectionInfo {
   port: number;
   database: string;
   username: string;
+  filePath?: string;
   ssl: boolean;
   isConnected: boolean;
   serverVersion?: string;

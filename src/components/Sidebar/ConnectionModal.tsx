@@ -25,6 +25,7 @@ import {
 } from '../../types/database';
 import { DatabaseApiClient } from '../../services/databaseApi';
 import { DatabaseConnectionLoading } from '../common/DatabaseConnectionLoading';
+import { extractSqliteFilename } from '../../utils/sqlitePathUtils';
 
 interface ConnectionModalProps {
   isOpen: boolean;
@@ -146,7 +147,10 @@ export const ConnectionModal: React.FC<ConnectionModalProps> = ({
 
       // If user checked "Save this connection", save it automatically
       if (saveOnConnect || activeTab === 'edit') {
-        const finalName = connectionName.trim() || `${database.trim()} (${dbType})`;
+        const defaultName = dbType === 'sqlite'
+          ? `${extractSqliteFilename(filePath)} (${dbType})`
+          : `${database.trim()} (${dbType})`;
+        const finalName = connectionName.trim() || defaultName;
         if (activeTab === 'edit' && editingConnectionId) {
           await DatabaseApiClient.updateSavedConnection(editingConnectionId, {
             name: finalName,
@@ -380,7 +384,7 @@ export const ConnectionModal: React.FC<ConnectionModalProps> = ({
                             </div>
                             <div className="text-[11px] text-slate-400 font-mono">
                               {conn.type === 'sqlite' ? (
-                                <span>File: {conn.filePath}</span>
+                                <span>File: {extractSqliteFilename(conn.filePath)}</span>
                               ) : (
                                 <span>
                                   {conn.username}@{conn.host}:{conn.port}

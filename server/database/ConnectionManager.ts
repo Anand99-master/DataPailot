@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { DatabaseAdapter, DatabaseConnectionParams, ConnectionTestResult } from './DatabaseAdapter';
 import { DatabaseAdapterFactory } from './DatabaseAdapterFactory';
+import { extractSqliteFilename } from '../../src/utils/sqlitePathUtils';
 
 export interface SanitizedConnectionInfo {
   id: string;
@@ -9,6 +10,7 @@ export interface SanitizedConnectionInfo {
   port: number;
   database: string;
   username: string;
+  filePath?: string;
   ssl: boolean;
   isConnected: boolean;
   serverVersion?: string;
@@ -65,13 +67,18 @@ export class ConnectionManager {
     // Verify version safely
     const testRes = await adapter.testConnection();
 
+    const isSqlite = params.type === 'sqlite';
+    const sqliteFilename = isSqlite ? extractSqliteFilename(params.filePath || params.database) : undefined;
+    const dbName = isSqlite ? (sqliteFilename || 'SQLite Database') : (params.database || '');
+
     const info: SanitizedConnectionInfo = {
       id: crypto.randomUUID(),
       type: params.type,
-      host: params.host,
-      port: params.port,
-      database: params.database,
-      username: params.username,
+      host: params.host || '',
+      port: params.port || 0,
+      database: dbName,
+      username: params.username || '',
+      filePath: params.filePath,
       ssl: Boolean(params.ssl),
       isConnected: true,
       serverVersion: testRes.serverVersion,
