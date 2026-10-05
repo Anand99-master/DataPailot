@@ -85,7 +85,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Status of Gemini AI configuration
-  const [aiStatus, setAiStatus] = useState<AiStatus>({ configured: false, model: 'gemini-2.5-flash' });
+  const [aiStatus, setAiStatus] = useState<AiStatus>({ configured: false, model: 'gemini-3.8-flash' });
   const [checkingStatus, setCheckingStatus] = useState(true);
 
   // Active chat conversation
@@ -104,7 +104,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       })
       .catch(() => {
         if (mounted) {
-          setAiStatus({ configured: false, model: 'gemini-2.5-flash' });
+          setAiStatus({ configured: false, model: 'gemini-3.8-flash' });
           setCheckingStatus(false);
         }
       });

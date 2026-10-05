@@ -234,12 +234,11 @@ ${JSON.stringify(summary, null, 2)}
 `;
 
     try {
-      const result = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+      const response = await generateContentWithFallback({
         contents: prompt
       });
 
-      return result.text || 'No recommendations generated.';
+      return response.text || 'No recommendations generated.';
     } catch (error: any) {
       Logger.error('Failed to generate Data Quality recommendations', error);
       throw new Error('AI generation failed.');
