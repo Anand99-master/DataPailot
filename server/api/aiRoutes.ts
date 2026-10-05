@@ -82,7 +82,7 @@ aiRoutes.post('/ai/test-provider', async (req: Request, res: Response) => {
  * POST /api/database/ai/save-provider
  * Saves and activates an AI provider configuration (API key encrypted server-side)
  */
-aiRoutes.post('/api/database/ai/save-provider', async (req: Request, res: Response) => {
+aiRoutes.post(['/ai/save-provider', '/save-provider'], async (req: Request, res: Response) => {
   try {
     const { providerId, model, apiKey, baseUrl } = req.body;
 

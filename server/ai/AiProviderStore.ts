@@ -145,7 +145,8 @@ export class AiProviderStore {
 
   public saveConfig(input: SaveAiProviderInput): void {
     const now = new Date().toISOString();
-    let encryptedApiKey = this.currentConfig?.encryptedApiKey;
+    const isSameProvider = this.currentConfig?.providerId === input.providerId;
+    let encryptedApiKey = isSameProvider ? this.currentConfig?.encryptedApiKey : undefined;
 
     // If new non-empty API key provided, encrypt it
     if (input.apiKey !== undefined && input.apiKey !== null && input.apiKey.trim().length > 0) {

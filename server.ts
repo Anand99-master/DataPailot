@@ -211,7 +211,8 @@ async function startServer() {
   app.use('/api/database', connectionRoutes);
   app.use('/api/database', schemaRoutes);
   app.use('/api/database', queryRoutes);
-  app.use('/api/database', rateLimiter(20, 60000), aiRoutes);
+  app.use('/api/database', rateLimiter(60, 60000), aiRoutes);
+  app.use('/api/database/ai', rateLimiter(60, 60000), aiRoutes);
   app.use('/api/quality', qualityRoutes);
   app.use('/api/cleaning', cleaningRoutes);
   app.use('/api/import', rateLimiter(50, 60000), importRoutes);
