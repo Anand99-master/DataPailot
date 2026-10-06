@@ -1,21 +1,19 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   FileSpreadsheet,
   FileText,
   FileCode,
-  Calendar,
-  Layers,
   Download,
   Trash2,
   Edit2,
   Check,
   BarChart2,
   Eye,
-  RefreshCw,
   Sparkles,
   Info,
-  Wand2
+  Wand2,
+  ChevronDown
 } from 'lucide-react';
 import { ImportedDataset, ExportFormat } from '../../types/import';
 import { ImportApiClient } from '../../services/importApi';
@@ -44,8 +42,22 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState('');
   const [isExporting, setIsExporting] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
+
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isExportOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setIsExportOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isExportOpen]);
 
   if (!isOpen || !dataset) return null;
 
@@ -116,12 +128,12 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
     >
       <div className="bg-slate-900 border border-slate-700/80 rounded-xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden text-slate-200">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center">
+        <div className="px-6 py-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-900/90 gap-4 flex-wrap">
+          <div className="flex items-center space-x-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-slate-800 border border-slate-700/80 flex items-center justify-center flex-shrink-0">
               {getFormatIcon()}
             </div>
-            <div>
+            <div className="min-w-0">
               {isEditingName ? (
                 <div className="flex items-center space-x-2">
                   <input
@@ -134,19 +146,21 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
                   <button
                     onClick={handleSaveRename}
                     className="p-1 rounded bg-emerald-600 text-white hover:bg-emerald-500"
+                    title="Save name"
                   >
                     <Check className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => setIsEditingName(false)}
                     className="p-1 rounded bg-slate-800 text-slate-400 hover:text-white"
+                    title="Cancel edit"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ) : (
                 <div className="flex items-center space-x-2">
-                  <h3 className="font-semibold text-base text-white">{dataset.name}</h3>
+                  <h3 className="font-semibold text-base text-white truncate">{dataset.name}</h3>
                   <button
                     onClick={handleStartRename}
                     className="text-slate-500 hover:text-slate-300 p-0.5"
@@ -156,87 +170,134 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
                   </button>
                 </div>
               )}
-              <div className="text-xs text-slate-400 font-mono mt-0.5 flex items-center space-x-3">
-                <span>Table: <strong className="text-emerald-400">{dataset.tableName}</strong></span>
-                <span>•</span>
-                <span>Format: {dataset.fileType}</span>
-                <span>•</span>
-                <span>{dataset.rowCount.toLocaleString()} rows</span>
-                <span>•</span>
-                <span>{dataset.columns.length} columns</span>
+
+              {/* Compact Metadata Chips */}
+              <div className="flex items-center flex-wrap gap-1.5 mt-1 text-xs">
+                <span className="text-[11px] font-mono text-slate-400 mr-0.5">
+                  table: <strong className="text-slate-200 font-semibold">{dataset.tableName}</strong>
+                </span>
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  {dataset.fileType}
+                </span>
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-300 bg-slate-800 border border-slate-700/60">
+                  {dataset.rowCount.toLocaleString()} Rows
+                </span>
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-300 bg-slate-800 border border-slate-700/60">
+                  {dataset.columns.length} Columns
+                </span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
-            {/* Export Menu */}
-            <div className="flex items-center rounded-lg bg-slate-800 border border-slate-700 overflow-hidden text-xs">
-              <span className="px-2 py-1 text-slate-400 flex items-center gap-1 border-r border-slate-700">
-                <Download className="w-3 h-3" />
-                <span>Export:</span>
-              </span>
-              <button
-                onClick={() => handleExport('csv')}
-                disabled={isExporting}
-                className="px-2.5 py-1 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
-              >
-                CSV
-              </button>
-              <button
-                onClick={() => handleExport('xlsx')}
-                disabled={isExporting}
-                className="px-2.5 py-1 hover:bg-slate-700 text-slate-300 hover:text-white border-l border-slate-700 transition-colors"
-              >
-                Excel
-              </button>
-              <button
-                onClick={() => handleExport('json')}
-                disabled={isExporting}
-                className="px-2.5 py-1 hover:bg-slate-700 text-slate-300 hover:text-white border-l border-slate-700 transition-colors"
-              >
-                JSON
-              </button>
-            </div>
-
+          {/* Action Hierarchy: Primary > Secondary Export ▾ > Destructive Delete */}
+          <div className="flex items-center space-x-2 flex-shrink-0">
+            {/* Primary Action 1: Clean & Transform */}
             {onCleanDataset && (
               <button
+                type="button"
                 onClick={() => {
                   onCleanDataset(dataset);
                   onClose();
                 }}
-                className="px-3 py-1.5 text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg flex items-center gap-1.5 shadow-sm transition-colors"
+                className="px-3 py-1.5 text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg flex items-center gap-1.5 shadow-xs transition-colors focus:outline-hidden focus:ring-2 focus:ring-cyan-500/50"
                 title="Open Data Cleaning Workspace"
               >
                 <Wand2 className="w-3.5 h-3.5" />
-                <span>Clean & Transform</span>
+                <span>Clean &amp; Transform</span>
               </button>
             )}
 
+            {/* Primary Action 2: Analyze */}
             {onAnalyzeDataset && (
               <button
+                type="button"
                 onClick={() => {
                   onAnalyzeDataset(dataset);
                   onClose();
                 }}
-                className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg flex items-center gap-1.5 shadow-sm transition-colors"
+                className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg flex items-center gap-1.5 shadow-xs transition-colors focus:outline-hidden focus:ring-2 focus:ring-emerald-500/50"
+                title="Analyze dataset in Studio"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Analyze</span>
               </button>
             )}
 
+            {/* Secondary Action: Export ▾ Dropdown Menu */}
+            <div className="relative" ref={exportMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsExportOpen(prev => !prev)}
+                disabled={isExporting}
+                className="px-3 py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 flex items-center gap-1.5 shadow-xs transition-colors focus:outline-hidden focus:ring-2 focus:ring-slate-500/50 disabled:opacity-50"
+                aria-haspopup="true"
+                aria-expanded={isExportOpen}
+              >
+                <Download className="w-3.5 h-3.5 text-slate-400" />
+                <span>Export</span>
+                <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${isExportOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {isExportOpen && (
+                <div className="absolute right-0 mt-1.5 w-36 bg-slate-900 border border-slate-700 rounded-lg shadow-xl z-30 py-1 text-xs animate-in fade-in duration-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleExport('csv');
+                      setIsExportOpen(false);
+                    }}
+                    disabled={isExporting}
+                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-slate-200 transition-colors flex items-center justify-between"
+                  >
+                    <span>CSV Format</span>
+                    <span className="text-[10px] text-slate-500 font-mono">.csv</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleExport('xlsx');
+                      setIsExportOpen(false);
+                    }}
+                    disabled={isExporting}
+                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-slate-200 transition-colors flex items-center justify-between"
+                  >
+                    <span>Excel Workbook</span>
+                    <span className="text-[10px] text-slate-500 font-mono">.xlsx</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleExport('json');
+                      setIsExportOpen(false);
+                    }}
+                    disabled={isExporting}
+                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-slate-200 transition-colors flex items-center justify-between"
+                  >
+                    <span>JSON Document</span>
+                    <span className="text-[10px] text-slate-500 font-mono">.json</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Destructive Action: Delete (subtle, discoverable) */}
             <button
+              type="button"
               onClick={handleDelete}
               disabled={isDeleting}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-950/30 transition-colors"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-950/30 border border-transparent hover:border-rose-900/40 transition-colors focus:outline-hidden focus:ring-2 focus:ring-rose-500/50"
               title="Delete dataset"
+              aria-label="Delete dataset"
             >
               <Trash2 className="w-4 h-4" />
             </button>
 
+            {/* Close Modal */}
             <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors focus:outline-hidden focus:ring-2 focus:ring-slate-500/50"
+              aria-label="Close modal"
             >
               <X className="w-5 h-5" />
             </button>
@@ -244,24 +305,26 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
         </div>
 
         {/* Tab Navigation */}
-        <div className="px-6 pt-3 border-b border-slate-800 flex items-center space-x-6 bg-slate-900/50">
+        <div className="px-6 pt-2.5 border-b border-slate-800 flex items-center space-x-6 bg-slate-900/50">
           <button
+            type="button"
             onClick={() => setActiveTab('preview')}
-            className={`pb-2.5 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors ${
+            className={`pb-2.5 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-all ${
               activeTab === 'preview'
                 ? 'border-emerald-500 text-emerald-400'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
+                : 'border-transparent text-slate-400 hover:text-slate-200 hover:border-slate-700'
             }`}
           >
             <Eye className="w-3.5 h-3.5" />
             <span>Data Preview ({dataset.previewRows?.length || 0} Rows)</span>
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('profile')}
-            className={`pb-2.5 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors ${
+            className={`pb-2.5 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-all ${
               activeTab === 'profile'
                 ? 'border-emerald-500 text-emerald-400'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
+                : 'border-transparent text-slate-400 hover:text-slate-200 hover:border-slate-700'
             }`}
           >
             <BarChart2 className="w-3.5 h-3.5" />
@@ -270,19 +333,19 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
         </div>
 
         {/* Modal Content */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-5">
           {activeTab === 'preview' && (
             <div className="border border-slate-800 rounded-lg overflow-hidden bg-slate-950 shadow-inner">
               <div className="max-h-[55vh] overflow-x-auto overflow-y-auto">
                 <table className="w-full text-left text-xs border-collapse font-mono">
-                  <thead className="bg-slate-900/90 text-slate-400 sticky top-0 border-b border-slate-800 z-10">
+                  <thead className="bg-slate-900/95 text-slate-400 sticky top-0 border-b border-slate-800 z-10">
                     <tr>
-                      <th className="px-3 py-2 text-[10px] uppercase text-slate-500 w-10">#</th>
+                      <th className="px-3 py-2 text-[10px] uppercase font-semibold text-slate-500 w-10 text-center select-none bg-slate-900">#</th>
                       {dataset.columns.map(col => (
-                        <th key={col.name} className="px-3 py-2 text-[11px] font-medium text-slate-300">
+                        <th key={col.name} className="px-3 py-2 text-[11px] font-semibold text-slate-200 whitespace-nowrap bg-slate-900">
                           <div className="flex items-center space-x-1.5">
                             <span>{col.name}</span>
-                            <span className="text-[9px] px-1 rounded bg-slate-800 text-slate-400 font-normal">
+                            <span className="text-[9px] px-1 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700/60 font-normal">
                               {col.dataType}
                             </span>
                           </div>
@@ -290,23 +353,25 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-850 text-slate-300">
+                  <tbody className="divide-y divide-slate-800/60 text-slate-300">
                     {dataset.previewRows?.map((row, idx) => (
-                      <tr key={idx} className="hover:bg-slate-900/50">
-                        <td className="px-3 py-1.5 text-[10px] text-slate-600 select-none">{idx + 1}</td>
+                      <tr key={idx} className="hover:bg-slate-800/40 transition-colors">
+                        <td className="px-3 py-1.5 text-[10px] font-mono text-slate-500 text-center select-none">{idx + 1}</td>
                         {dataset.columns.map(col => {
                           const val = row[col.name];
                           const isNull = val === null || val === undefined;
                           return (
-                            <td key={col.name} className="px-3 py-1.5 whitespace-nowrap text-xs">
+                            <td key={col.name} className="px-3 py-1.5 whitespace-nowrap text-xs font-mono">
                               {isNull ? (
-                                <span className="text-[10px] text-amber-500/70 italic">null</span>
+                                <span className="px-1 py-0.2 text-[10px] font-mono text-amber-400/80 bg-amber-950/30 border border-amber-800/40 rounded italic">
+                                  null
+                                </span>
                               ) : typeof val === 'boolean' ? (
-                                <span className={val ? 'text-emerald-400' : 'text-rose-400'}>
+                                <span className={`font-semibold ${val ? 'text-emerald-400' : 'text-rose-400'}`}>
                                   {String(val)}
                                 </span>
                               ) : (
-                                String(val)
+                                <span>{String(val)}</span>
                               )}
                             </td>
                           );
@@ -321,18 +386,18 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
 
           {activeTab === 'profile' && dataset.profile && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {Object.values(dataset.profile.columns).map(cp => (
                   <div
                     key={cp.columnName}
-                    className="p-4 rounded-xl bg-slate-800/50 border border-slate-700/70 flex flex-col justify-between"
+                    className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800 hover:border-slate-700/80 flex flex-col justify-between transition-colors shadow-xs"
                   >
                     <div>
                       <div className="flex items-center justify-between mb-2">
-                        <span className="text-xs font-semibold text-white truncate max-w-[160px]">
+                        <span className="text-xs font-semibold text-white truncate max-w-[160px]" title={cp.columnName}>
                           {cp.columnName}
                         </span>
-                        <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        <span className="px-1.5 py-0.5 text-[10px] font-mono font-medium rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                           {cp.dataType}
                         </span>
                       </div>
@@ -340,7 +405,7 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
                       <div className="space-y-1.5 text-xs text-slate-300 font-mono">
                         <div className="flex justify-between">
                           <span className="text-slate-400">Nulls:</span>
-                          <span className={cp.nullCount > 0 ? 'text-amber-400' : 'text-slate-400'}>
+                          <span className={cp.nullCount > 0 ? 'text-amber-400 font-semibold' : 'text-slate-400'}>
                             {cp.nullCount} ({cp.nullPercentage}%)
                           </span>
                         </div>
@@ -389,7 +454,7 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
                     </div>
 
                     {cp.sampleValues && cp.sampleValues.length > 0 && (
-                      <div className="mt-3 pt-2 border-t border-slate-700/60 text-[11px] text-slate-400">
+                      <div className="mt-3 pt-2 border-t border-slate-800 text-[11px] text-slate-400">
                         <span className="text-slate-500">Samples: </span>
                         <span className="truncate font-mono">{cp.sampleValues.slice(0, 3).map(String).join(', ')}</span>
                       </div>
@@ -401,15 +466,16 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-6 py-3 border-t border-slate-800 flex items-center justify-between bg-slate-900/90 text-xs text-slate-500">
-          <div className="flex items-center gap-1.5">
-            <Info className="w-3.5 h-3.5" />
+        {/* Footer Security Note Strip */}
+        <div className="px-6 py-2.5 border-t border-slate-800 flex items-center justify-between bg-slate-950/80 text-xs text-slate-500">
+          <div className="flex items-center gap-1.5 text-[11px] text-slate-400/90">
+            <Info className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
             <span>Exports feature automatic CSV/Excel formula injection sanitization</span>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg transition-colors"
+            className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700 transition-colors focus:outline-hidden focus:ring-2 focus:ring-slate-500/50"
           >
             Close
           </button>
