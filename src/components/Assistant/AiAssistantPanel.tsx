@@ -33,12 +33,15 @@ import {
   AiMessage,
   AiStatus
 } from '../../types/database';
+import { ImportedDataset } from '../../types/import';
 import { DatabaseApiClient } from '../../services/databaseApi';
 
 interface AiAssistantPanelProps {
   isOpen: boolean;
   onToggle: () => void;
   selectedTable: DiscoveredTable | null;
+  activeDataset?: ImportedDataset | null;
+  activeWorkspaceView?: string;
   onRunGeneratedQuery: (sql: string) => void;
   onEditGeneratedQuery: (sql: string) => void;
   // External trigger requests
@@ -71,6 +74,8 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   isOpen,
   onToggle,
   selectedTable,
+  activeDataset,
+  activeWorkspaceView,
   onRunGeneratedQuery,
   onEditGeneratedQuery,
   pendingExplainSql,
@@ -214,12 +219,16 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
 
       const selectedTableContext = selectedTable
         ? { schema: selectedTable.schema, name: selectedTable.name }
+        : activeDataset
+        ? { schema: 'imported', name: activeDataset.tableName, datasetId: activeDataset.datasetId }
         : undefined;
 
       const result = await DatabaseApiClient.generateSqlWithAi(
         textToSend,
         selectedTableContext,
-        historyContext
+        historyContext,
+        activeDataset?.datasetId,
+        activeDataset ? 'IMPORTED_DATASET' : undefined
       );
 
       clearTimers();
@@ -530,6 +539,10 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
           {selectedTable ? (
             <span className="truncate text-indigo-300 font-mono text-[10px]">
               {selectedTable.schema}.{selectedTable.name}
+            </span>
+          ) : activeDataset ? (
+            <span className="truncate text-indigo-300 font-mono text-[10px]">
+              imported.{activeDataset.name}
             </span>
           ) : (
             <span className="text-slate-500 text-[10px]">All connected tables</span>
@@ -870,6 +883,8 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             placeholder={
               selectedTable
                 ? `Ask about ${selectedTable.name}...`
+                : activeDataset
+                ? `Ask about ${activeDataset.name}...`
                 : 'Ask your data (e.g. sales by month)...'
             }
             className="w-full px-3 py-2 pr-10 text-xs bg-slate-950 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-hidden focus:border-indigo-500 font-sans disabled:opacity-50"

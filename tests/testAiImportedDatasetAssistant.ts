@@ -43,7 +43,7 @@ export async function runAiImportedDatasetRegressionTests() {
   });
 
   // Ensure ConnectionManager has NO connected external database for this session
-  ConnectionManager.getInstance().removeAdapter(sessionId);
+  await ConnectionManager.getInstance().disconnect(sessionId);
 
   // ==========================================
   // CASE A: No database connected, Imported dataset active

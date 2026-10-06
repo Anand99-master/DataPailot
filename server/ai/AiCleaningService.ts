@@ -241,10 +241,10 @@ export class AiCleaningService {
         }))
       },
       dqProfile: {
-        overallScore: profile.overallQualityScore,
-        duplicateRowCount: profile.duplicateRowCount,
-        duplicateRowPercentage: profile.duplicateRowPercentage,
-        issues: profile.issues.map(i => ({
+        overallScore: profile.overallQualityScore || 100,
+        duplicateRowCount: profile.duplicateRowCount || 0,
+        duplicateRowPercentage: profile.duplicateRowPercentage || 0,
+        issues: (profile.issues || []).map(i => ({
           column: i.column,
           issue: i.issue,
           severity: i.severity,
@@ -252,7 +252,7 @@ export class AiCleaningService {
           affectedPercentage: i.affectedPercentage,
           recommendedAction: i.recommendedAction
         })),
-        columnStats: Object.entries(profile.columns).map(([col, stats]) => ({
+        columnStats: Object.entries(profile.columns || {}).map(([col, stats]) => ({
           column: col,
           dataType: stats.dataType,
           missingCount: stats.missingCount,
@@ -583,8 +583,10 @@ Output strictly valid JSON matching the requested schema.`;
       }
 
       // 6. MISSING VALUE IMPUTATION / HANDLING
-      if (colProfile.missingCount > 0 && !existingStepSignatures.has(`FILL_MISSING:${colName}`) && !existingStepSignatures.has(`REMOVE_MISSING:${colName}`)) {
-        const isHighMissing = colProfile.missingPercentage > 20;
+      const effectiveMissingCount = colProfile.missingCount ?? colProfile.nullCount ?? colMeta.nullCount ?? 0;
+      const effectiveMissingPct = colProfile.missingPercentage ?? colProfile.nullPercentage ?? (dataset.rowCount > 0 ? (effectiveMissingCount / dataset.rowCount) * 100 : 0);
+      if (effectiveMissingCount > 0 && !existingStepSignatures.has(`FILL_MISSING:${colName}`) && !existingStepSignatures.has(`REMOVE_MISSING:${colName}`)) {
+        const isHighMissing = effectiveMissingPct > 20;
         const isNumeric = colProfile.dataType === 'numeric' || colProfile.dataType === 'integer';
 
         if (isNumeric) {
@@ -594,10 +596,10 @@ Output strictly valid JSON matching the requested schema.`;
             column: colName,
             category: 'missing',
             priority: isHighMissing ? 'Critical' : 'High',
-            problem: `${colProfile.missingCount} missing/null numeric values (${colProfile.missingPercentage}%) in "${colName}".`,
+            problem: `${effectiveMissingCount} missing/null numeric values (${effectiveMissingPct.toFixed(1)}%) in "${colName}".`,
             why: 'Null numeric values cause aggregations (SUM, AVG) to produce unexpected null results or undercount data.',
             proposedTransformation: `Impute missing values in "${colName}" using the column median.`,
-            whatCouldChange: `${colProfile.missingCount} empty cells will be filled with the statistical median value.`,
+            whatCouldChange: `${effectiveMissingCount} empty cells will be filled with the statistical median value.`,
             transformationType: 'FILL_MISSING',
             suggestedParams: {
               column: colName,
@@ -607,7 +609,7 @@ Output strictly valid JSON matching the requested schema.`;
             confidenceScore: 90,
             confidenceReason: 'Median imputation provides robust central tendency without sensitivity to extreme outliers.',
             risk: 'Low',
-            estimatedRowsAffected: colProfile.missingCount,
+            estimatedRowsAffected: effectiveMissingCount,
             sampleBefore: ['NULL / empty'],
             sampleAfter: [colProfile.numericDistribution?.median ?? 0],
             potentialIssues: ['Verify if missingness is Not-At-Random (MNAR).'],
@@ -621,10 +623,10 @@ Output strictly valid JSON matching the requested schema.`;
             column: colName,
             category: 'missing',
             priority: isHighMissing ? 'High' : 'Medium',
-            problem: `${colProfile.missingCount} missing or blank text values (${colProfile.missingPercentage}%) in "${colName}".`,
+            problem: `${effectiveMissingCount} missing or blank text values (${effectiveMissingPct.toFixed(1)}%) in "${colName}".`,
             why: 'Empty strings and nulls split categorical groupings and confuse visualization legends.',
             proposedTransformation: `Fill missing text values in "${colName}" with placeholder "Unknown".`,
-            whatCouldChange: `${colProfile.missingCount} empty cells will be replaced with "Unknown".`,
+            whatCouldChange: `${effectiveMissingCount} empty cells will be replaced with "Unknown".`,
             transformationType: 'FILL_MISSING',
             suggestedParams: {
               column: colName,
@@ -635,7 +637,7 @@ Output strictly valid JSON matching the requested schema.`;
             confidenceScore: 92,
             confidenceReason: 'Text imputation with explicit label preserves row count and clarifies missing state.',
             risk: 'Low',
-            estimatedRowsAffected: colProfile.missingCount,
+            estimatedRowsAffected: effectiveMissingCount,
             sampleBefore: ['NULL / ""'],
             sampleAfter: ['Unknown'],
             potentialIssues: [],

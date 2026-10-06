@@ -9,10 +9,14 @@ import { UnifiedDataLayer } from '../import/UnifiedDataLayer';
 import { AiCleaningService } from './AiCleaningService';
 import { ImportedDataset } from '../../src/types/import';
 
+export type AiSourceType = 'CONNECTED_DATABASE' | 'IMPORTED_DATASET';
+
 export interface SqlGenerationRequest {
   question: string;
   sessionId: string;
   selectedTable?: { schema: string; name: string };
+  sourceType?: AiSourceType;
+  datasetId?: string;
   conversationHistory?: {
     role: 'user' | 'assistant';
     content: string;
@@ -32,7 +36,10 @@ export interface SqlGenerationResponse {
   clarificationOptions?: string[];
   validationPassed: boolean;
   intent?: AiIntentType;
+  sourceType?: AiSourceType;
   conversationalResponse?: string;
+  qualityIssues?: any[];
+  cleaningRecommendations?: any[];
 }
 
 export interface ExplainSqlResponse {
@@ -86,6 +93,7 @@ export class AiAssistantService {
   */
   private static formatCleaningPlanMarkdown(dataset: ImportedDataset, plan: any): string {
     const lines: string[] = [];
+    lines.push(`### 📊 Dataset Overview & Health Analysis`);
     lines.push(`### 🧹 Dataset Health & AI Cleaning Analysis`);
     lines.push(`**Dataset**: \`${dataset.name}\` (${dataset.rowCount.toLocaleString()} rows, ${dataset.columns.length} columns, ${dataset.fileType || 'CSV'})\n`);
     lines.push(`- **Current Data Quality Score**: **${plan.currentDqScore || 100}/100**`);
@@ -178,12 +186,23 @@ export class AiAssistantService {
     const isDbConnected = Boolean(adapter && adapter.isConnected());
     const sessionDatasets = udl.getDatasets(request.sessionId);
 
+    // If request explicitly specified CONNECTED_DATABASE, enforce database connection
+    if (request.sourceType === 'CONNECTED_DATABASE') {
+      if (!isDbConnected) {
+        throw new Error('Database is not connected. Please connect to a database first to ask questions about your data.');
+      }
+    }
+
     // Resolve active imported dataset if applicable
     let activeImportedDataset: ImportedDataset | null = null;
-    if (request.selectedTable?.schema === 'imported') {
+    if (request.datasetId) {
+      activeImportedDataset = udl.getDataset(request.sessionId, request.datasetId) ||
+                             udl.findDataset(request.sessionId, request.datasetId);
+    }
+    if (!activeImportedDataset && request.selectedTable?.schema === 'imported') {
       activeImportedDataset = udl.findDataset(request.sessionId, request.selectedTable.name) ||
                              udl.getDatasetByTableName(request.sessionId, request.selectedTable.name);
-    } else if (request.selectedTable?.name) {
+    } else if (!activeImportedDataset && request.selectedTable?.name) {
       activeImportedDataset = udl.findDataset(request.sessionId, request.selectedTable.name) ||
                              udl.getDatasetByTableName(request.sessionId, request.selectedTable.name);
     }
@@ -192,13 +211,18 @@ export class AiAssistantService {
       activeImportedDataset = sessionDatasets[0];
     }
 
+    // If request explicitly specified IMPORTED_DATASET but no dataset was found
+    if (request.sourceType === 'IMPORTED_DATASET' && !activeImportedDataset && sessionDatasets.length === 0) {
+      throw new Error('No imported dataset found. Please import a dataset first to ask questions about your data.');
+    }
+
     // If neither connected database nor imported dataset is present
     if (!isDbConnected && !activeImportedDataset && sessionDatasets.length === 0) {
       throw new Error('Database is not connected. Please connect to a database first to ask questions about your data.');
     }
 
-    // 2. IMPORTED_DATASET SOURCE MODE
-    if (activeImportedDataset || (!isDbConnected && sessionDatasets.length > 0)) {
+    // 2. IMPORTED_DATASET SOURCE MODE (when dataset is target or when not connected to DB)
+    if (request.sourceType === 'IMPORTED_DATASET' || activeImportedDataset || (!isDbConnected && sessionDatasets.length > 0)) {
       const targetDataset = activeImportedDataset || sessionDatasets[0];
       const isCleaningAnalysis = isCleaningOrAnalysisRequest(request.question);
 
@@ -221,7 +245,35 @@ export class AiAssistantService {
             warnings: (plan.criticalIssuesCount || 0) > 0
               ? [`Found ${plan.criticalIssuesCount} critical data quality issues requiring remediation.`]
               : [],
-            validationPassed: true
+            validationPassed: true,
+            intent: 'DATASET_ANALYSIS',
+            sourceType: 'IMPORTED_DATASET',
+            qualityIssues: ((targetDataset.profile?.issues && targetDataset.profile.issues.length > 0)
+              ? targetDataset.profile.issues
+              : (plan.recommendations || []).map((r: any) => ({
+                  severity: r.priority === 'Critical' ? 'Critical' : 'Medium',
+                  column: r.column || 'General',
+                  issue: r.problem || 'Quality issue',
+                  affectedRowCount: r.estimatedRowsAffected || 0,
+                  recommendedAction: r.proposedTransformation || 'Clean data'
+                }))
+            ).map((i: any) => ({
+              severity: i.severity || 'Medium',
+              column: i.column || 'General',
+              issue: i.issue || i.description || i.problem || 'Quality issue',
+              affectedRowCount: i.affectedRowCount || i.affectedRows || 0,
+              recommendedAction: i.recommendedAction || i.proposedTransformation || 'Clean data'
+            })),
+            cleaningRecommendations: (plan.recommendations || []).map((r: any) => ({
+              id: r.id || `rec_${Date.now()}`,
+              category: r.category || (r.transformationType ? r.transformationType.toLowerCase() : 'general'),
+              priority: r.priority || 'Medium',
+              problem: r.problem || 'Data quality issue',
+              proposedTransformation: r.proposedTransformation || r.transformationType || 'Clean column',
+              confidence: r.confidence || 'High',
+              estimatedRowsAffected: r.estimatedRowsAffected || 0,
+              column: r.column
+            }))
           };
         } catch (err: any) {
           Logger.warn('Dataset cleaning analysis encountered an issue, producing profile summary:', { error: String(err) });
@@ -232,7 +284,9 @@ export class AiAssistantService {
             explanation: `### 📊 Dataset Overview: **${targetDataset.name}**\n\n- **Total Rows**: ${targetDataset.rowCount.toLocaleString()}\n- **Total Columns**: ${targetDataset.columns.length}\n- **Format**: ${targetDataset.fileType || 'Imported'}\n- **Columns**: ${targetDataset.columns.map(c => `\`${c.name}\` (${c.dataType})`).join(', ')}\n\n💡 *Use the Data Cleaning tab to configure automated transformation steps.*`,
             assumptions: [`Profile built from full dataset metadata`],
             warnings: [],
-            validationPassed: true
+            validationPassed: true,
+            intent: 'DATASET_ANALYSIS',
+            sourceType: 'IMPORTED_DATASET'
           };
         }
       }
@@ -512,7 +566,9 @@ export class AiAssistantService {
         explanation: parsed.explanation || 'Generated a read-only query matching your question.',
         assumptions: Array.isArray(parsed.assumptions) ? parsed.assumptions : [],
         warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
-        validationPassed: true
+        validationPassed: true,
+        intent: 'DATA_QUERY',
+        sourceType: 'CONNECTED_DATABASE'
       };
     }
 

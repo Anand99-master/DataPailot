@@ -60,6 +60,7 @@ import { runGeminiModelConfigTests } from './testGeminiModelConfig';
 import { runAiProviderSystemTests } from './testAiProviderSystem';
 import { runAiIntentRoutingTests } from './testAiIntentRouting';
 import { runAiImportedDatasetRegressionTests } from './testAiImportedDatasetAssistant';
+import { runAiImportedDatasetAnalysisTests } from './testAiImportedDatasetAnalysis';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -132,7 +133,8 @@ export const suites: TestGroup[] = [
   { name: '55. GEMINI 3.8 FLASH MODEL CONFIGURATION MATRIX', runner: runGeminiModelConfigTests },
   { name: '56. MULTI-PROVIDER AI SYSTEM & ENCRYPTION MATRIX', runner: runAiProviderSystemTests },
   { name: '57. AI INTENT CLASSIFICATION & CONVERSATIONAL ROUTING MATRIX', runner: runAiIntentRoutingTests },
-  { name: '58. AI IMPORTED DATASET ASSISTANT & CLEANING FLOW REGRESSION MATRIX', runner: runAiImportedDatasetRegressionTests }
+  { name: '58. AI IMPORTED DATASET ASSISTANT & CLEANING FLOW REGRESSION MATRIX', runner: runAiImportedDatasetRegressionTests },
+  { name: '59. AI IMPORTED DATASET DEEP ANALYSIS MATRIX', runner: runAiImportedDatasetAnalysisTests }
 ];
 
 async function runAll() {

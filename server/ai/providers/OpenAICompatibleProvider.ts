@@ -61,7 +61,8 @@ export class OpenAICompatibleProvider implements IAiProviderAdapter {
       const url = `${baseUrl}/models`;
       const response = await fetch(url, {
         method: 'GET',
-        headers: this.getHeaders(config)
+        headers: this.getHeaders(config),
+        signal: AbortSignal.timeout(3000)
       });
 
       if (!response.ok) {
@@ -113,7 +114,8 @@ export class OpenAICompatibleProvider implements IAiProviderAdapter {
       const baseUrl = this.getResolvedBaseUrl(config);
       const response = await fetch(`${baseUrl}/models`, {
         method: 'GET',
-        headers: this.getHeaders(config)
+        headers: this.getHeaders(config),
+        signal: AbortSignal.timeout(3000)
       });
 
       if (!response.ok) {
@@ -168,7 +170,8 @@ export class OpenAICompatibleProvider implements IAiProviderAdapter {
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: this.getHeaders(config),
-      body: JSON.stringify(requestBody)
+      body: JSON.stringify(requestBody),
+      signal: AbortSignal.timeout(4000)
     });
 
     if (!response.ok) {

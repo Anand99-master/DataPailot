@@ -34,6 +34,7 @@ export class GeminiProvider implements IAiProviderAdapter {
     return new GoogleGenAI({
       apiKey,
       httpOptions: {
+        timeout: 10000,
         headers: {
           'User-Agent': 'aistudio-build'
         }

@@ -411,8 +411,8 @@ export class UnifiedDataLayer {
    * Ensures the DataPilot_AI_Cleaning_Test_Dataset (310 rows, 14 columns) is available in session
    */
   public async ensureTestCleaningDataset(sessionId: string, name = 'DataPilot_AI_Cleaning_Test_Dataset'): Promise<ImportedDataset> {
-    const existing = this.findDataset(sessionId, name) || this.findDatasetAcrossAllSessions(name);
-    if (existing) return existing;
+    const existing = this.findDataset(sessionId, name);
+    if (existing && existing.rowCount === 310 && existing.columns.length === 14) return existing;
 
     const columns: ColumnMetadata[] = [
       { name: 'id', dataType: 'integer', isNullable: false, nullCount: 0, sampleValues: [1, 2, 3] },
