@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { ImportedDataset, ExportFormat } from '../../types/import';
 import { ImportApiClient } from '../../services/importApi';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 
 interface DatasetDetailModalProps {
   dataset: ImportedDataset | null;
@@ -44,6 +45,7 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
   const [editedName, setEditedName] = useState('');
   const [isExporting, setIsExporting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
 
   if (!isOpen || !dataset) return null;
 
@@ -66,14 +68,17 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
     }
   };
 
-  const handleDelete = async () => {
-    if (!confirm(`Are you sure you want to delete dataset '${dataset.name}'? This will remove its table and profile.`)) {
-      return;
-    }
+  const handleDelete = () => {
+    setIsConfirmDeleteOpen(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (isDeleting) return;
     setIsDeleting(true);
     try {
       await ImportApiClient.removeDataset(dataset.datasetId);
       onDatasetDeleted(dataset.datasetId);
+      setIsConfirmDeleteOpen(false);
       onClose();
     } catch (err: any) {
       alert(err.message || 'Failed to delete dataset');
@@ -410,6 +415,23 @@ export const DatasetDetailModal: React.FC<DatasetDetailModalProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Delete Dataset Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={isConfirmDeleteOpen}
+        title="Delete Dataset"
+        message={`Are you sure you want to delete dataset '${dataset.name}'? This will remove its table and profile.`}
+        confirmText="Delete Dataset"
+        cancelText="Cancel"
+        confirmVariant="danger"
+        icon={<Trash2 className="w-4 h-4 text-rose-400" />}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => {
+          if (!isDeleting) {
+            setIsConfirmDeleteOpen(false);
+          }
+        }}
+      />
     </div>
   );
 };

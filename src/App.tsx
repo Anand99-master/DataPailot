@@ -659,6 +659,9 @@ SELECT table_name, table_type FROM information_schema.tables WHERE table_schema 
   const handleDeleteDataset = async (datasetId: string) => {
     await loadImportedDatasets();
     await loadTables();
+    if (activeDatasetId === datasetId) {
+      setActiveDatasetId(null);
+    }
     if (selectedTable && inspectingDataset?.datasetId === datasetId) {
       setSelectedTable(null);
     }
