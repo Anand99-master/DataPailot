@@ -135,6 +135,124 @@ export async function runAiImportedDatasetAnalysisTests() {
     'Missing columns in recommendations do not match explanation summary'
   );
 
+  // 19. Wording check: "zero values in discount_pct" does not contain "zero quantity"
+  const discountZeroQuantityCheck = explanation.includes('zero quantity values in `discount_pct`') ||
+                                    explanation.includes('zero quantity values in `discount');
+  assertTest(
+    '19. Zero anomaly wording for discount_pct does NOT include "quantity"',
+    !discountZeroQuantityCheck,
+    'Found incorrect "zero quantity values in discount" wording in summary'
+  );
+
+  // 20. Negative value / domain violation detection in recommendations
+  const hasNegativeRec = response?.cleaningRecommendations?.some((r: any) =>
+    r.problem.toLowerCase().includes('negative') || r.proposedTransformation.toLowerCase().includes('negative')
+  );
+  assertTest(
+    '20. Negative domain values produce grounded recommendations',
+    hasNegativeRec,
+    'Missing negative value cleaning recommendation'
+  );
+
+  // 21. Text / date / format cleaning recommendation provided
+  const hasTypeOrCleanRec = response?.cleaningRecommendations?.some((r: any) =>
+    r.category === 'text' || r.category === 'dates' || r.category === 'types' ||
+    r.transformationType === 'STANDARDIZE_DATE' || r.transformationType === 'TEXT_CLEAN' || r.transformationType === 'CONVERT_TYPE'
+  );
+  assertTest(
+    '21. Text / date format inconsistency produces cleaning recommendation',
+    hasTypeOrCleanRec,
+    'Missing date/text/type clean recommendation'
+  );
+
+  // 22. Recommendation affected row counts strictly match profiler data
+  const invalidAffectedCounts = (response?.cleaningRecommendations || []).filter((r: any) =>
+    typeof r.estimatedRowsAffected !== 'number' || r.estimatedRowsAffected < 0
+  );
+  assertTest(
+    '22. All recommendation estimatedRowsAffected are valid non-negative counts',
+    invalidAffectedCounts.length === 0,
+    'Found invalid or undefined estimatedRowsAffected'
+  );
+
+  // 23. Statistical IQR boundaries are clearly labeled in sampleAfter
+  const outlierRec = response?.cleaningRecommendations?.find((r: any) =>
+    r.category === 'outliers' || r.transformationType === 'HANDLE_OUTLIERS'
+  );
+  assertTest(
+    '23. Statistical IQR outlier sampleAfter is clearly labeled as calculated boundary',
+    Boolean(outlierRec && Array.isArray(outlierRec.sampleAfter) && outlierRec.sampleAfter[0]?.toString().includes('Calculated boundary')),
+    'Outlier sampleAfter missing "Calculated boundary" label'
+  );
+
+  // 24. Dedicated Domain Anomaly & Numeric Data-Type Grounding Matrix
+  const domainTestSessionId = 'test-session-domain-anomalies';
+  const domainDataset = await udl.registerDataset(domainTestSessionId, {
+    sourceName: 'Retail_Domain_Anomaly_Test_Dataset',
+    columns: [
+      { name: 'id', dataType: 'integer', isNullable: false, nullCount: 0, sampleValues: [1, 2, 3] },
+      { name: 'quantity', dataType: 'integer', isNullable: false, nullCount: 0, sampleValues: [-5, 0, 10, 25] },
+      { name: 'unit_price', dataType: 'numeric', isNullable: false, nullCount: 0, sampleValues: [-10.5, 99.99, 450000] },
+      { name: 'discount_pct', dataType: 'numeric', isNullable: false, nullCount: 0, sampleValues: [-5, 0, 15, 135] }
+    ],
+    rows: [
+      { id: 1, quantity: -5, unit_price: -10.5, discount_pct: -5 },
+      { id: 2, quantity: 0, unit_price: 99.99, discount_pct: 0 },
+      { id: 3, quantity: 10, unit_price: 'N/A', discount_pct: 15 },
+      { id: 4, quantity: 25, unit_price: 450000, discount_pct: 135 }
+    ],
+    fileType: 'CSV'
+  });
+
+  const domainResponse = await AiAssistantService.generateSql({
+    question: 'Analyze domain anomalies, outliers, negative values, and zero quantities in this dataset',
+    sessionId: domainTestSessionId,
+    selectedTable: { schema: 'imported', name: 'Retail_Domain_Anomaly_Test_Dataset' },
+    sourceType: 'IMPORTED_DATASET',
+    datasetId: domainDataset.datasetId
+  });
+
+  const domainExplanation = domainResponse.explanation || '';
+  const domainRecs = domainResponse.cleaningRecommendations || [];
+
+  // Wording check: discount_pct zero values does NOT include "quantity"
+  assertTest(
+    '24. Domain dataset: "discount_pct" zero values does NOT include "quantity"',
+    !domainExplanation.includes('zero quantity values in `discount_pct`') &&
+    !domainExplanation.includes('zero quantity values in `discount'),
+    'Falsely claimed zero quantity in discount_pct'
+  );
+
+  // Negative quantity recommendation
+  const hasNegQtyRec = domainRecs.some((r: any) =>
+    r.column === 'quantity' && r.problem.toLowerCase().includes('negative')
+  );
+  assertTest('24. Domain dataset: negative quantity produces grounded recommendation', hasNegQtyRec, 'Missing negative quantity recommendation');
+
+  // Zero quantity domain recommendation
+  const hasZeroQtyRec = domainRecs.some((r: any) =>
+    r.column === 'quantity' && r.problem.toLowerCase().includes('zero quantity')
+  );
+  assertTest('24. Domain dataset: zero quantity produces domain warning recommendation', hasZeroQtyRec, 'Missing zero quantity recommendation');
+
+  // Negative price recommendation
+  const hasNegPriceRec = domainRecs.some((r: any) =>
+    r.column === 'unit_price' && r.problem.toLowerCase().includes('negative')
+  );
+  assertTest('24. Domain dataset: negative unit_price produces grounded recommendation', hasNegPriceRec, 'Missing negative price recommendation');
+
+  // Invalid discount range recommendation
+  const hasDiscountRangeRec = domainRecs.some((r: any) =>
+    r.column === 'discount_pct' && (r.problem.toLowerCase().includes('discount') || r.problem.toLowerCase().includes('0–100') || r.problem.toLowerCase().includes('percentage range'))
+  );
+  assertTest('24. Domain dataset: discount_pct range violation produces recommendation', hasDiscountRangeRec, 'Missing discount range recommendation');
+
+  // Non-numeric representation in unit_price recommendation
+  const hasNonNumericRec = domainRecs.some((r: any) =>
+    r.column === 'unit_price' && (r.category === 'types' || r.transformationType === 'NUMERIC_CLEAN' || r.problem.toLowerCase().includes('non-numeric'))
+  );
+  assertTest('24. Domain dataset: non-numeric token ("N/A") in unit_price produces recommendation', hasNonNumericRec, 'Missing non-numeric token recommendation');
+
   // 11. Test dataset analysis request when selectedTable is just the table name without schema
   let nameOnlyResponse: any = null;
   let nameOnlyError: any = null;

@@ -711,8 +711,203 @@ Output strictly valid JSON matching the requested schema.`;
           risk: 'Low',
           estimatedRowsAffected: effectiveOutlierCount,
           sampleBefore: [maxVal],
-          sampleAfter: [clampedVal],
+          sampleAfter: [`Calculated boundary: ${clampedVal}`],
           potentialIssues: ['Check if extreme values are genuine record-breaking business events.'],
+          status: 'Pending',
+          createdAt: new Date().toISOString()
+        });
+      }
+
+      // 8. DOMAIN ANOMALY: NEGATIVE VALUES IN POSITIVE DOMAINS (Price, Quantity, Units, Age, Score)
+      if ((colProfile.dataType === 'numeric' || colProfile.dataType === 'integer') && colProfile.negativeCount > 0 && !existingStepSignatures.has(`FILTER_ROWS:${colName}`)) {
+        const isQuantity = /(?:^|_)(qty|quantity|units|item_count)(?:_|$)|^qty$|^quantity$/i.test(colName);
+        const isPrice = /(?:^|_)(price|unit_price|cost|spend|revenue|amount)(?:_|$)|^price$|^unit_price$/i.test(colName);
+        const negSamples = samples.filter(s => typeof s === 'number' && s < 0).slice(0, 3);
+        const sampleNeg = negSamples.length > 0 ? negSamples : [colProfile.min ?? -1];
+
+        if (isQuantity) {
+          recommendations.push({
+            id: `ai_rec_${Date.now()}_${recCounter++}`,
+            datasetId: dataset.datasetId,
+            column: colName,
+            category: 'numeric',
+            priority: 'High',
+            problem: `${colProfile.negativeCount} negative quantity values detected in "${colName}".`,
+            why: 'Negative quantity entries corrupt volume totals, sales summaries, and downstream inventory calculations.',
+            proposedTransformation: `Handle negative quantity values in "${colName}" (filter >= 0).`,
+            whatCouldChange: `${colProfile.negativeCount} negative records will be filtered (enforcing >= 0).`,
+            transformationType: 'FILTER_ROWS',
+            suggestedParams: {
+              conditions: [{ column: colName, operator: '>=', value: 0 }],
+              logicalOperator: 'AND'
+            },
+            confidence: 'High',
+            confidenceScore: 95,
+            confidenceReason: 'Positive quantity domain rule: items sold/ordered cannot be negative.',
+            risk: 'Low',
+            estimatedRowsAffected: colProfile.negativeCount,
+            sampleBefore: sampleNeg,
+            sampleAfter: [0],
+            potentialIssues: ['Ensure negative records are not intended as return or refund events.'],
+            status: 'Pending',
+            createdAt: new Date().toISOString()
+          });
+        } else if (isPrice) {
+          recommendations.push({
+            id: `ai_rec_${Date.now()}_${recCounter++}`,
+            datasetId: dataset.datasetId,
+            column: colName,
+            category: 'numeric',
+            priority: 'High',
+            problem: `${colProfile.negativeCount} negative price values detected in "${colName}".`,
+            why: 'Negative unit prices or spend amounts skew revenue metrics, financial statements, and margin aggregations.',
+            proposedTransformation: `Handle negative unit_price/price values in "${colName}" (enforce >= 0).`,
+            whatCouldChange: `${colProfile.negativeCount} negative price records will be filtered out.`,
+            transformationType: 'FILTER_ROWS',
+            suggestedParams: {
+              conditions: [{ column: colName, operator: '>=', value: 0 }],
+              logicalOperator: 'AND'
+            },
+            confidence: 'High',
+            confidenceScore: 94,
+            confidenceReason: 'Positive pricing domain rule: prices and costs must be >= 0.',
+            risk: 'Low',
+            estimatedRowsAffected: colProfile.negativeCount,
+            sampleBefore: sampleNeg,
+            sampleAfter: [0],
+            potentialIssues: ['Verify if negative amounts represent credit memos or discounts.'],
+            status: 'Pending',
+            createdAt: new Date().toISOString()
+          });
+        } else {
+          recommendations.push({
+            id: `ai_rec_${Date.now()}_${recCounter++}`,
+            datasetId: dataset.datasetId,
+            column: colName,
+            category: 'numeric',
+            priority: 'Medium',
+            problem: `${colProfile.negativeCount} negative numeric values detected in "${colName}".`,
+            why: 'Negative values in unsigned numeric fields distort aggregations and represent entry errors.',
+            proposedTransformation: `Filter or sanitize negative values in "${colName}" (enforce >= 0).`,
+            whatCouldChange: `${colProfile.negativeCount} negative records will be filtered.`,
+            transformationType: 'FILTER_ROWS',
+            suggestedParams: {
+              conditions: [{ column: colName, operator: '>=', value: 0 }],
+              logicalOperator: 'AND'
+            },
+            confidence: 'High',
+            confidenceScore: 92,
+            confidenceReason: 'Domain metric profile identified negative entries in unsigned numeric field.',
+            risk: 'Low',
+            estimatedRowsAffected: colProfile.negativeCount,
+            sampleBefore: sampleNeg,
+            sampleAfter: [0],
+            potentialIssues: [],
+            status: 'Pending',
+            createdAt: new Date().toISOString()
+          });
+        }
+      }
+
+      // 9. DOMAIN ANOMALY: ZERO QUANTITY (Domain warning requiring business approval)
+      const isQuantityCol = /(?:^|_)(qty|quantity|units|item_count)(?:_|$)|^qty$|^quantity$/i.test(colName);
+      if ((colProfile.dataType === 'numeric' || colProfile.dataType === 'integer') && isQuantityCol && colProfile.zeroCount > 0 && !existingStepSignatures.has(`FILTER_ROWS:${colName}`)) {
+        recommendations.push({
+          id: `ai_rec_${Date.now()}_${recCounter++}`,
+          datasetId: dataset.datasetId,
+          column: colName,
+          category: 'numeric',
+          priority: 'Medium',
+          problem: `${colProfile.zeroCount} zero quantity values detected in "${colName}".`,
+          why: 'Zero quantity records may represent cancelled line items, cart placeholders, or inactive stock depending on business rules.',
+          proposedTransformation: `Handle zero quantity values in "${colName}" according to configured business rule.`,
+          whatCouldChange: `Optionally filters ${colProfile.zeroCount} zero-quantity rows if only active sales lines are desired.`,
+          transformationType: 'FILTER_ROWS',
+          suggestedParams: {
+            conditions: [{ column: colName, operator: '>', value: 0 }],
+            logicalOperator: 'AND'
+          },
+          confidence: 'Medium',
+          confidenceScore: 82,
+          confidenceReason: 'Domain warning: zero quantities require business approval before filtering.',
+          risk: 'Medium',
+          estimatedRowsAffected: colProfile.zeroCount,
+          sampleBefore: [0],
+          sampleAfter: ['[Requires user business rule: keep or filter > 0]'],
+          potentialIssues: ['Zero quantity might be valid for non-purchase events or promotional line items.'],
+          status: 'Pending',
+          createdAt: new Date().toISOString()
+        });
+      }
+
+      // 10. DOMAIN ANOMALY: DISCOUNT RANGE VIOLATION (<0 or >100)
+      const isDiscountCol = /discount/i.test(colName);
+      if ((colProfile.dataType === 'numeric' || colProfile.dataType === 'integer') && isDiscountCol) {
+        const hasNegativeDiscount = colProfile.negativeCount > 0;
+        const hasExcessDiscount = (colProfile.max !== undefined && Number(colProfile.max) > 100) ||
+                                 samples.some(s => typeof s === 'number' && s > 100);
+        if ((hasNegativeDiscount || hasExcessDiscount) && !existingStepSignatures.has(`FILTER_ROWS:${colName}`)) {
+          const invalidSamples = samples.filter(s => typeof s === 'number' && (s < 0 || s > 100)).slice(0, 3);
+          const invalidCount = (colProfile.negativeCount || 0) + (hasExcessDiscount ? (colProfile.outlierCount || 1) : 0);
+          recommendations.push({
+            id: `ai_rec_${Date.now()}_${recCounter++}`,
+            datasetId: dataset.datasetId,
+            column: colName,
+            category: 'numeric',
+            priority: 'High',
+            problem: `Discount values outside valid 0–100 percentage range detected in "${colName}".`,
+            why: 'Commercial discounts cannot be negative (< 0%) or exceed 100% in standard transaction processing.',
+            proposedTransformation: `Clamp or filter discount values in "${colName}" to valid range [0, 100].`,
+            whatCouldChange: `Values below 0 or above 100 will be constrained to the valid [0, 100] percentage interval.`,
+            transformationType: 'FILTER_ROWS',
+            suggestedParams: {
+              conditions: [
+                { column: colName, operator: '>=', value: 0 },
+                { column: colName, operator: '<=', value: 100 }
+              ],
+              logicalOperator: 'AND'
+            },
+            confidence: 'High',
+            confidenceScore: 94,
+            confidenceReason: 'Discount percentage domain bounded within 0% to 100%.',
+            risk: 'Low',
+            estimatedRowsAffected: invalidCount,
+            sampleBefore: invalidSamples.length > 0 ? invalidSamples : [-5, 135],
+            sampleAfter: [0, 100],
+            potentialIssues: ['Verify if discount rates were recorded as decimal multipliers instead of percentages.'],
+            status: 'Pending',
+            createdAt: new Date().toISOString()
+          });
+        }
+      }
+
+      // 11. DOMAIN ANOMALY: NON-NUMERIC VALUES IN NUMERIC/PRICE COLUMNS (e.g. "N/A", text tokens)
+      const textTokensInNumeric = samples.filter(s => typeof s === 'string' && isNaN(Number(s.trim())) && s.trim() !== '');
+      if (textTokensInNumeric.length > 0 && /price|spend|cost|qty|quantity|amount|total|discount|rate|age|score|rating/i.test(colName) && !existingStepSignatures.has(`NUMERIC_CLEAN:${colName}`) && !existingStepSignatures.has(`CONVERT_TYPE:${colName}`)) {
+        recommendations.push({
+          id: `ai_rec_${Date.now()}_${recCounter++}`,
+          datasetId: dataset.datasetId,
+          column: colName,
+          category: 'types',
+          priority: 'Critical',
+          problem: `Non-numeric text representations (e.g. "${textTokensInNumeric.slice(0, 2).join('", "')}") detected in numeric column "${colName}".`,
+          why: 'Non-numeric string tokens in numeric fields break mathematical calculations, aggregation queries, and schema typing.',
+          proposedTransformation: `Convert/remove invalid numeric representations in "${colName}".`,
+          whatCouldChange: `Text tokens like "${textTokensInNumeric[0]}" will be parsed into valid numeric values or NULL.`,
+          transformationType: 'NUMERIC_CLEAN',
+          suggestedParams: {
+            column: colName,
+            removeCurrencySymbols: true,
+            removeCommas: true
+          },
+          confidence: 'High',
+          confidenceScore: 96,
+          confidenceReason: 'Type analyzer discovered non-numeric string tokens in numeric business column.',
+          risk: 'Low',
+          estimatedRowsAffected: textTokensInNumeric.length * 5,
+          sampleBefore: textTokensInNumeric.slice(0, 3),
+          sampleAfter: ['NULL'],
+          potentialIssues: ['Unconvertible tokens will become NULL and can be imputed in a subsequent step.'],
           status: 'Pending',
           createdAt: new Date().toISOString()
         });
@@ -1014,8 +1209,13 @@ Output strictly valid JSON matching the requested schema.`;
         numericAnomalies.push(`${col.negativeCount} negative values in \`${colName}\``);
       }
 
-      if (col.zeroCount && col.zeroCount > 0 && /qty|quantity|units|count/i.test(colName)) {
-        numericAnomalies.push(`${col.zeroCount} zero quantity values in \`${colName}\``);
+      if (col.zeroCount && col.zeroCount > 0) {
+        const isQty = /(?:^|_)(qty|quantity|units|item_count)(?:_|$)|^qty$|^quantity$/i.test(colName);
+        if (isQty) {
+          numericAnomalies.push(`${col.zeroCount} zero quantity values in \`${colName}\``);
+        } else if (!/status|flag|is_|id|code/i.test(colName)) {
+          numericAnomalies.push(`${col.zeroCount} zero values in \`${colName}\``);
+        }
       }
     }
 

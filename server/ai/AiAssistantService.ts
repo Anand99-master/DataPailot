@@ -126,20 +126,16 @@ export class AiAssistantService {
     const dateCount = plan.stats?.dateIssuesCount || 0;
     lines.push(`- 📅 **Date Formatting**: ${dateCount > 0 ? `**${dateCount} date format anomalies / invalid date strings**` : '✅ Standardized dates'}`);
 
-    // Numeric Outliers & Anomalies
+    // Statistical Outliers (IQR)
     const outlierCount = plan.stats?.outliersCount || 0;
+    lines.push(`- 📊 **Numeric Outliers (Statistical IQR)**: ${outlierCount > 0 ? `**${outlierCount} statistical outliers** detected` : '✅ Normal distributions'}`);
+
+    // Domain & Numeric Rule Violations
     const numAnomalies = Array.isArray(plan.stats?.numericAnomalies) ? plan.stats.numericAnomalies : [];
-    if (outlierCount > 0 || numAnomalies.length > 0) {
-      const parts: string[] = [];
-      if (outlierCount > 0) {
-        parts.push(`**${outlierCount} statistical outliers (IQR)**`);
-      }
-      if (numAnomalies.length > 0) {
-        parts.push(...numAnomalies);
-      }
-      lines.push(`- 📊 **Numeric Outliers**: ${parts.join(', ')}`);
+    if (numAnomalies.length > 0) {
+      lines.push(`- ⚠️ **Domain & Numeric Rule Violations**: ${numAnomalies.join('; ')}`);
     } else {
-      lines.push(`- 📊 **Numeric Outliers**: ✅ Normal distributions`);
+      lines.push(`- ⚠️ **Domain & Numeric Rule Violations**: ✅ No domain rule violations`);
     }
     lines.push(`\n---`);
     lines.push(`\n### 🛡️ Recommended Safe Cleaning Steps:\n`);
@@ -307,7 +303,10 @@ export class AiAssistantService {
               proposedTransformation: r.proposedTransformation || r.transformationType || 'Clean column',
               confidence: r.confidence || 'High',
               estimatedRowsAffected: r.estimatedRowsAffected || 0,
-              column: r.column
+              column: r.column,
+              transformationType: r.transformationType,
+              sampleBefore: r.sampleBefore,
+              sampleAfter: r.sampleAfter
             }))
           };
         } catch (err: any) {

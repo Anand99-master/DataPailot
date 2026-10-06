@@ -325,6 +325,34 @@ export class DataQualityService {
           recommendedAction: 'Trim or convert to NULL.'
         });
       }
+
+      if (negativeCount > 0) {
+        const isQty = /(?:^|_)(qty|quantity|units|item_count)(?:_|$)|^qty$|^quantity$/i.test(colName);
+        const isPrice = /(?:^|_)(price|unit_price|cost|spend|revenue|amount)(?:_|$)|^price$|^unit_price$/i.test(colName);
+        issues.push({
+          severity: 'Critical',
+          column: colName,
+          issue: isQty
+            ? 'Negative quantity values detected (Domain violation)'
+            : (isPrice ? 'Negative price values detected (Domain violation)' : 'Negative numeric values detected in unsigned domain'),
+          affectedRowCount: colProfile.negativeCount,
+          affectedPercentage: Math.round((negativeCount / sampleSize) * 10000) / 100,
+          recommendedAction: 'Filter out or remediate negative records (enforce >= 0).'
+        });
+        totalScore -= 15;
+      }
+
+      const isQtyCol = /(?:^|_)(qty|quantity|units|item_count)(?:_|$)|^qty$|^quantity$/i.test(colName);
+      if (isQtyCol && zeroCount > 0) {
+        issues.push({
+          severity: 'Warning',
+          column: colName,
+          issue: 'Zero quantity values detected (Domain warning)',
+          affectedRowCount: colProfile.zeroCount,
+          affectedPercentage: Math.round((zeroCount / sampleSize) * 10000) / 100,
+          recommendedAction: 'Review zero quantity transactions with business rules.'
+        });
+      }
     }
 
     profile.overallQualityScore = Math.max(0, Math.min(100, Math.round(totalScore)));
