@@ -101,12 +101,47 @@ export class AiAssistantService {
     lines.push(`- **Total Recommendations**: **${plan.totalRecommendations || 0}** (${plan.highConfidenceCount || 0} High Confidence, ${plan.criticalIssuesCount || 0} Critical Issues)\n`);
     lines.push(`---`);
     lines.push(`\n### 🔍 Data Quality Profile Summary:`);
-    lines.push(`- 👥 **Duplicate Rows**: ${plan.stats?.duplicatesCount > 0 ? `**${plan.stats.duplicatesCount} duplicate rows** identified` : '✅ No duplicate rows'}`);
-    lines.push(`- ❓ **Missing Values**: ${plan.stats?.missingValuesCount > 0 ? `**${plan.stats.missingValuesCount} missing/null entries** detected` : '✅ Complete records'}`);
-    lines.push(`- 🔠 **Inconsistent Text / Data Types**: ${plan.stats?.typeIssuesCount > 0 ? `**${plan.stats.typeIssuesCount} type / casing inconsistencies**` : '✅ Consistent typing'}`);
-    lines.push(`- 📅 **Date Formatting**: ${plan.stats?.dateIssuesCount > 0 ? `**${plan.stats.dateIssuesCount} date format anomalies**` : '✅ Standardized dates'}`);
-    lines.push(`- 📊 **Numeric Outliers**: ${plan.stats?.outliersCount > 0 ? `**${plan.stats.outliersCount} statistical outliers (IQR/Z-Score)**` : '✅ Normal distributions'}\n`);
-    lines.push(`---`);
+    // Duplicate rows
+    const dupCount = plan.stats?.duplicatesCount || 0;
+    lines.push(`- 👥 **Duplicate Rows**: ${dupCount > 0 ? `**${dupCount} duplicate rows** identified` : '✅ No duplicate rows'}`);
+
+    // Missing values
+    const missingCount = plan.stats?.missingValuesCount || 0;
+    if (missingCount > 0) {
+      if (Array.isArray(plan.stats?.missingBreakdown) && plan.stats.missingBreakdown.length > 0) {
+        const breakdownStr = plan.stats.missingBreakdown.map((b: any) => `\`${b.column}\` (${b.count})`).join(', ');
+        lines.push(`- ❓ **Missing Values**: **${missingCount} missing values detected** (${breakdownStr})`);
+      } else {
+        lines.push(`- ❓ **Missing Values**: **${missingCount} missing/null entries** detected`);
+      }
+    } else {
+      lines.push(`- ❓ **Missing Values**: ✅ Complete records`);
+    }
+
+    // Inconsistent Text / Data Types
+    const typeCount = plan.stats?.typeIssuesCount || 0;
+    lines.push(`- 🔠 **Inconsistent Text / Data Types**: ${typeCount > 0 ? `**${typeCount} type / casing inconsistencies**` : '✅ Consistent typing'}`);
+
+    // Date formatting
+    const dateCount = plan.stats?.dateIssuesCount || 0;
+    lines.push(`- 📅 **Date Formatting**: ${dateCount > 0 ? `**${dateCount} date format anomalies / invalid date strings**` : '✅ Standardized dates'}`);
+
+    // Numeric Outliers & Anomalies
+    const outlierCount = plan.stats?.outliersCount || 0;
+    const numAnomalies = Array.isArray(plan.stats?.numericAnomalies) ? plan.stats.numericAnomalies : [];
+    if (outlierCount > 0 || numAnomalies.length > 0) {
+      const parts: string[] = [];
+      if (outlierCount > 0) {
+        parts.push(`**${outlierCount} statistical outliers (IQR)**`);
+      }
+      if (numAnomalies.length > 0) {
+        parts.push(...numAnomalies);
+      }
+      lines.push(`- 📊 **Numeric Outliers**: ${parts.join(', ')}`);
+    } else {
+      lines.push(`- 📊 **Numeric Outliers**: ✅ Normal distributions`);
+    }
+    lines.push(`\n---`);
     lines.push(`\n### 🛡️ Recommended Safe Cleaning Steps:\n`);
 
     if (Array.isArray(plan.recommendations) && plan.recommendations.length > 0) {

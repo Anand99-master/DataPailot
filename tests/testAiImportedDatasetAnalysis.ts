@@ -73,6 +73,68 @@ export async function runAiImportedDatasetAnalysisTests() {
   );
   assertTest('10. Contains missing values recommendation', hasMissing, 'Missing null/missing cleaning recommendation');
 
+  // ============================================================
+  // GROUNDING & STATISTICAL INTEGRITY REGRESSION TESTS
+  // ============================================================
+  // 14. Missing-value summary strictly matches profiler and does not claim "Complete records"
+  const explanation = response?.explanation || '';
+  const claimsCompleteRecordsWhenMissingExist = explanation.includes('Missing Values**: ✅ Complete records');
+  assertTest(
+    '14. Summary does NOT claim "Complete records" when missing values exist',
+    !claimsCompleteRecordsWhenMissingExist,
+    'Explanation falsely claimed "Complete records" despite missing values'
+  );
+  assertTest(
+    '14. Summary accurately reports missing values count',
+    explanation.includes('missing values detected') || explanation.includes('missing/null entries'),
+    'Explanation failed to report missing value count'
+  );
+
+  // 15. Duplicate count in summary matches exact profiler count (10 duplicate rows)
+  assertTest(
+    '15. Duplicate count in explanation matches profiler count (10 duplicate rows)',
+    explanation.includes('10 duplicate rows'),
+    'Explanation failed to report exact 10 duplicate rows'
+  );
+
+  // 16. Numeric outliers are surfaced in summary and recommendations
+  const hasOutlierRec = response?.cleaningRecommendations?.some((r: any) =>
+    r.category === 'outliers' || r.transformationType === 'HANDLE_OUTLIERS' || r.proposedTransformation.toLowerCase().includes('outlier')
+  );
+  assertTest(
+    '16. Outlier cleaning recommendation is returned',
+    hasOutlierRec,
+    'Outlier recommendation was omitted'
+  );
+  assertTest(
+    '16. Numeric outliers are surfaced in profile summary',
+    explanation.includes('outliers') || explanation.includes('IQR'),
+    'Numeric outliers were not mentioned in profile summary'
+  );
+
+  // 17. Rejection of invented sample dates (e.g. fake "2024-01-15", "2024-02-28", "2024-03-10")
+  const allSampleValues: string[] = [];
+  (response?.cleaningRecommendations || []).forEach((r: any) => {
+    if (Array.isArray(r.sampleBefore)) allSampleValues.push(...r.sampleBefore.map(String));
+    if (Array.isArray(r.sampleAfter)) allSampleValues.push(...r.sampleAfter.map(String));
+  });
+  const containsInvented2024Dates = allSampleValues.some(v => v.includes('2024-01-15') || v.includes('2024-02-28') || v.includes('2024-03-10'));
+  assertTest(
+    '17. Invented sample dates ("2024-01-15", etc.) are strictly omitted/rejected',
+    !containsInvented2024Dates,
+    'Invented 2024 sample dates were found in cleaning recommendations'
+  );
+
+  // 18. Consistency between summary and recommendations
+  const recMissingCols = (response?.cleaningRecommendations || [])
+    .filter((r: any) => r.category === 'missing' && r.column)
+    .map((r: any) => r.column);
+  assertTest(
+    '18. Summary and recommendations are consistent (missing columns match)',
+    recMissingCols.length > 0 && recMissingCols.some((col: string) => explanation.includes(col)),
+    'Missing columns in recommendations do not match explanation summary'
+  );
+
   // 11. Test dataset analysis request when selectedTable is just the table name without schema
   let nameOnlyResponse: any = null;
   let nameOnlyError: any = null;

@@ -139,6 +139,17 @@ export class DataProfiler {
           const q25 = numValues[Math.floor(numValues.length * 0.25)];
           const q75 = numValues[Math.floor(numValues.length * 0.75)];
 
+          // IQR Outlier count
+          const iqr = q75 - q25;
+          const lowerBound = q25 - 1.5 * iqr;
+          const upperBound = q75 + 1.5 * iqr;
+          let outlierCount = 0;
+          for (let i = 0; i < numValues.length; i++) {
+            if (numValues[i] < lowerBound || numValues[i] > upperBound) {
+              outlierCount++;
+            }
+          }
+
           profile.min = min;
           profile.max = max;
           profile.average = avg;
@@ -146,6 +157,8 @@ export class DataProfiler {
           profile.standardDeviation = stdDev;
           profile.zeroCount = zeroCount;
           profile.negativeCount = negativeCount;
+          profile.outlierCount = outlierCount;
+          profile.outlierPercentage = numValues.length > 0 ? Math.round((outlierCount / numValues.length) * 1000) / 10 : 0;
           profile.numericDistribution = {
             min,
             q25,

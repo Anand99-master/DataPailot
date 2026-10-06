@@ -77,9 +77,11 @@ export class AiCleaningService {
     (dataset as any).rows = source.rows;
 
     // 1. Get Data Quality Profile
-    const profile = source.profile || (source.isDatabaseTable
-      ? await DataQualityService.profile(sessionId, source.schema, source.tableName, false)
-      : await DataQualityService.profile(sessionId, 'imported', dataset.tableName, true));
+    const profile = (source.profile?.issues && source.profile.issues.length > 0 && source.profile.overallQualityScore !== undefined)
+      ? source.profile
+      : (source.isDatabaseTable
+        ? await DataQualityService.profile(sessionId, source.schema, source.tableName, false)
+        : await DataQualityService.profile(sessionId, 'imported', dataset.tableName, true));
 
     // 2. Sample data distinct values for grounded text/category analysis
     const sampleDistincts = this.extractSampleMetadata(dataset);
@@ -521,6 +523,15 @@ Output strictly valid JSON matching the requested schema.`;
         if ((colProfile.invalidDateCount > 0 || samples.length > 0) && !existingStepSignatures.has(`STANDARDIZE_DATE:${colName}`)) {
           const hasInconsistentFormats = samples.some(s => typeof s === 'string' && (s.includes('/') || s.includes('-') || s.includes('.')));
           if (colProfile.invalidDateCount > 0 || hasInconsistentFormats) {
+            const rawDateSamples = samples.filter(s => s !== null && s !== undefined && String(s).trim() !== '').slice(0, 3);
+            const transformedDateSamples = rawDateSamples.map(s => {
+              const d = new Date(String(s));
+              if (!isNaN(d.getTime())) {
+                return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+              }
+              return 'NULL (unparseable)';
+            });
+
             recommendations.push({
               id: `ai_rec_${Date.now()}_${recCounter++}`,
               datasetId: dataset.datasetId,
@@ -541,8 +552,8 @@ Output strictly valid JSON matching the requested schema.`;
               confidenceReason: 'Date parser detected multi-format representations across sample rows.',
               risk: 'Low',
               estimatedRowsAffected: colProfile.invalidDateCount || dataset.rowCount,
-              sampleBefore: samples.slice(0, 3),
-              sampleAfter: ['2024-01-15', '2024-02-28', '2024-03-10'],
+              sampleBefore: rawDateSamples,
+              sampleAfter: transformedDateSamples,
               potentialIssues: ['Ambiguous dates like 04/05/2023 could represent April 5th or May 4th.'],
               status: 'Pending',
               createdAt: new Date().toISOString()
@@ -554,6 +565,19 @@ Output strictly valid JSON matching the requested schema.`;
       // 5. TYPE INCONSISTENCIES
       if (colProfile.typeConsistencyPercentage < 98 && !existingStepSignatures.has(`CONVERT_TYPE:${colName}`)) {
         const targetType = colProfile.dataType === 'integer' ? 'integer' : colProfile.dataType === 'numeric' ? 'numeric' : 'text';
+        const rawTypeSamples = samples.filter(s => s !== null && s !== undefined).slice(0, 3);
+        const transformedTypeSamples = rawTypeSamples.map(s => {
+          if (targetType === 'integer') {
+            const n = parseInt(String(s).replace(/[^0-9.-]/g, ''), 10);
+            return isNaN(n) ? null : n;
+          }
+          if (targetType === 'numeric') {
+            const n = parseFloat(String(s).replace(/[^0-9.-]/g, ''));
+            return isNaN(n) ? null : n;
+          }
+          return String(s);
+        });
+
         recommendations.push({
           id: `ai_rec_${Date.now()}_${recCounter++}`,
           datasetId: dataset.datasetId,
@@ -574,8 +598,8 @@ Output strictly valid JSON matching the requested schema.`;
           confidenceReason: 'Type consistency evaluator discovered invalid tokens in typed column.',
           risk: 'Medium',
           estimatedRowsAffected: Math.round(((100 - colProfile.typeConsistencyPercentage) / 100) * dataset.rowCount),
-          sampleBefore: samples.slice(0, 3),
-          sampleAfter: targetType === 'numeric' ? [100, 250, 0] : ['100', '250', '0'],
+          sampleBefore: rawTypeSamples,
+          sampleAfter: transformedTypeSamples,
           potentialIssues: ['Unconvertible strings will be set to NULL.'],
           status: 'Pending',
           createdAt: new Date().toISOString()
@@ -648,14 +672,30 @@ Output strictly valid JSON matching the requested schema.`;
       }
 
       // 7. STATISTICAL OUTLIERS (IQR Capping)
-      if (colProfile.outlierCount > 0 && (colProfile.dataType === 'numeric' || colProfile.dataType === 'integer') && !existingStepSignatures.has(`HANDLE_OUTLIERS:${colName}`)) {
+      const numDist = colProfile.numericDistribution;
+      let effectiveOutlierCount = colProfile.outlierCount || 0;
+      if (effectiveOutlierCount === 0 && numDist && (colProfile.dataType === 'numeric' || colProfile.dataType === 'integer')) {
+        const iqr = numDist.q75 - numDist.q25;
+        if (iqr > 0) {
+          const lower = numDist.q25 - 1.5 * iqr;
+          const upper = numDist.q75 + 1.5 * iqr;
+          if (numDist.max > upper || numDist.min < lower) {
+            effectiveOutlierCount = samples.filter(s => typeof s === 'number' && (s > upper || s < lower)).length || 1;
+          }
+        }
+      }
+
+      if (effectiveOutlierCount > 0 && (colProfile.dataType === 'numeric' || colProfile.dataType === 'integer') && !existingStepSignatures.has(`HANDLE_OUTLIERS:${colName}`)) {
+        const outlierPct = colProfile.outlierPercentage || (dataset.rowCount > 0 ? Math.round((effectiveOutlierCount / dataset.rowCount) * 1000) / 10 : 0);
+        const maxVal = colProfile.numericDistribution?.max ?? (samples.find(s => typeof s === 'number') ?? 999999);
+        const clampedVal = colProfile.numericDistribution ? Math.round(colProfile.numericDistribution.q75 + 1.5 * (colProfile.numericDistribution.q75 - colProfile.numericDistribution.q25)) : maxVal;
         recommendations.push({
           id: `ai_rec_${Date.now()}_${recCounter++}`,
           datasetId: dataset.datasetId,
           column: colName,
           category: 'outliers',
-          priority: colProfile.outlierPercentage > 5 ? 'High' : 'Medium',
-          problem: `${colProfile.outlierCount} extreme statistical outliers (${colProfile.outlierPercentage}%) detected in "${colName}".`,
+          priority: outlierPct > 5 ? 'High' : 'Medium',
+          problem: `${effectiveOutlierCount} extreme statistical outliers (${outlierPct}%) detected in "${colName}".`,
           why: 'Extreme anomalies heavily distort mean calculations, linear regressions, and chart axis scaling.',
           proposedTransformation: `Cap extreme outliers in "${colName}" to 1.5x IQR boundaries (Winsorization).`,
           whatCouldChange: `Values beyond outer bounds will be clamped to minimum and maximum non-outlier limits.`,
@@ -669,9 +709,9 @@ Output strictly valid JSON matching the requested schema.`;
           confidenceScore: 89,
           confidenceReason: 'IQR outlier detection identified values beyond [Q1 - 1.5*IQR, Q3 + 1.5*IQR].',
           risk: 'Low',
-          estimatedRowsAffected: colProfile.outlierCount,
-          sampleBefore: [colProfile.numericDistribution?.max ?? 999999],
-          sampleAfter: [colProfile.numericDistribution ? Math.round(colProfile.numericDistribution.q75 + 1.5 * (colProfile.numericDistribution.q75 - colProfile.numericDistribution.q25)) : 1000],
+          estimatedRowsAffected: effectiveOutlierCount,
+          sampleBefore: [maxVal],
+          sampleAfter: [clampedVal],
           potentialIssues: ['Check if extreme values are genuine record-breaking business events.'],
           status: 'Pending',
           createdAt: new Date().toISOString()
@@ -720,6 +760,72 @@ Output strictly valid JSON matching the requested schema.`;
       if (rec.column && rec.suggestedParams && typeof rec.suggestedParams === 'object') {
         if (!rec.suggestedParams.column) {
           rec.suggestedParams.column = rec.column;
+        }
+      }
+
+      // Ground estimatedRowsAffected strictly against deterministic profiler metrics
+      if (rec.transformationType === 'REMOVE_DUPLICATES') {
+        rec.estimatedRowsAffected = profile.duplicateRowCount || 0;
+      } else if (rec.column && profile.columns[rec.column]) {
+        const colStats = profile.columns[rec.column];
+        if (rec.transformationType === 'FILL_MISSING' || rec.transformationType === 'REMOVE_MISSING') {
+          const actualMissing = (colStats.missingCount !== undefined ? colStats.missingCount : colStats.nullCount) || 0;
+          if (actualMissing > 0) {
+            rec.estimatedRowsAffected = actualMissing;
+          }
+        } else if (rec.transformationType === 'HANDLE_OUTLIERS') {
+          if (colStats.outlierCount) {
+            rec.estimatedRowsAffected = colStats.outlierCount;
+          }
+        } else if (rec.transformationType === 'CONVERT_TYPE') {
+          if (colStats.typeConsistencyPercentage !== undefined && colStats.typeConsistencyPercentage < 100) {
+            rec.estimatedRowsAffected = Math.round(((100 - colStats.typeConsistencyPercentage) / 100) * dataset.rowCount);
+          }
+        } else if (rec.transformationType === 'STANDARDIZE_DATE') {
+          if (colStats.invalidDateCount && colStats.invalidDateCount > 0) {
+            rec.estimatedRowsAffected = colStats.invalidDateCount;
+          }
+        } else if (rec.transformationType === 'TEXT_CLEAN') {
+          if (colStats.whitespaceCount || colStats.emptyStringCount) {
+            rec.estimatedRowsAffected = (colStats.whitespaceCount || 0) + (colStats.emptyStringCount || 0);
+          }
+        }
+      }
+
+      // Ground sampleBefore and sampleAfter against actual observed dataset values
+      if (rec.column) {
+        const colMeta = dataset.columns.find(c => c.name === rec.column);
+        const knownSamples = new Set<string>();
+        if (Array.isArray(colMeta?.sampleValues)) {
+          colMeta.sampleValues.forEach(v => {
+            if (v !== null && v !== undefined) knownSamples.add(String(v).trim());
+          });
+        }
+        const candidateRows = (dataset as any).rows || (dataset as any).sampleRows || dataset.previewRows || [];
+        if (Array.isArray(candidateRows)) {
+          candidateRows.slice(0, 30).forEach(r => {
+            const val = r[rec.column!];
+            if (val !== null && val !== undefined) knownSamples.add(String(val).trim());
+          });
+        }
+
+        // If sampleBefore contains values not observed in the dataset, replace with actual samples
+        if (Array.isArray(rec.sampleBefore) && rec.sampleBefore.length > 0 && knownSamples.size > 0) {
+          const hasUngrounded = rec.sampleBefore.some(s => s !== null && s !== undefined && s !== '' && !knownSamples.has(String(s).trim()) && !knownSamples.has(String(s)));
+          if (hasUngrounded) {
+            const actualSamples = Array.from(knownSamples).slice(0, 3);
+            rec.sampleBefore = actualSamples;
+            if (rec.transformationType === 'STANDARDIZE_DATE') {
+              rec.sampleAfter = actualSamples.map(s => {
+                const d = new Date(s);
+                return isNaN(d.getTime()) ? 'NULL (unparseable)' : `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+              });
+            } else if (rec.transformationType === 'TEXT_CLEAN') {
+              rec.sampleAfter = actualSamples.map(s => s.trim().replace(/\s+/g, ' '));
+            } else if (rec.transformationType === 'NUMERIC_CLEAN') {
+              rec.sampleAfter = actualSamples.map(s => s.replace(/[$€£¥,]/g, '').trim());
+            }
+          }
         }
       }
 
@@ -875,27 +981,54 @@ Output strictly valid JSON matching the requested schema.`;
    */
   private static computePlanStats(dataset: ImportedDataset, profile: DataProfile) {
     let missingValuesCount = 0;
+    const missingBreakdown: Array<{ column: string; count: number; percentage: number }> = [];
     let typeIssuesCount = 0;
     let dateIssuesCount = 0;
     let outliersCount = 0;
+    const numericAnomalies: string[] = [];
 
-    for (const col of Object.values(profile.columns)) {
-      missingValuesCount += col.missingCount || 0;
-      if (col.typeConsistencyPercentage < 99) {
-        typeIssuesCount += Math.round(((100 - col.typeConsistencyPercentage) / 100) * dataset.rowCount);
+    for (const [colName, col] of Object.entries(profile.columns || {})) {
+      const colMissing = (col.missingCount !== undefined ? col.missingCount : col.nullCount) || 0;
+      if (colMissing > 0) {
+        missingValuesCount += colMissing;
+        missingBreakdown.push({
+          column: colName,
+          count: colMissing,
+          percentage: col.missingPercentage ?? (dataset.rowCount > 0 ? Math.round((colMissing / dataset.rowCount) * 1000) / 10 : 0)
+        });
       }
-      dateIssuesCount += col.invalidDateCount || 0;
-      outliersCount += col.outlierCount || 0;
+
+      if ((col.typeConsistencyPercentage ?? 100) < 99) {
+        typeIssuesCount += Math.round(((100 - (col.typeConsistencyPercentage ?? 100)) / 100) * dataset.rowCount);
+      }
+
+      if (col.invalidDateCount && col.invalidDateCount > 0) {
+        dateIssuesCount += col.invalidDateCount;
+      }
+
+      if (col.outlierCount && col.outlierCount > 0) {
+        outliersCount += col.outlierCount;
+      }
+
+      if (col.negativeCount && col.negativeCount > 0) {
+        numericAnomalies.push(`${col.negativeCount} negative values in \`${colName}\``);
+      }
+
+      if (col.zeroCount && col.zeroCount > 0 && /qty|quantity|units|count/i.test(colName)) {
+        numericAnomalies.push(`${col.zeroCount} zero quantity values in \`${colName}\``);
+      }
     }
 
     return {
       rows: dataset.rowCount,
       columns: dataset.columns.length,
       missingValuesCount,
+      missingBreakdown,
       duplicatesCount: profile.duplicateRowCount || 0,
       typeIssuesCount,
       dateIssuesCount,
-      outliersCount
+      outliersCount,
+      numericAnomalies
     };
   }
 
@@ -904,7 +1037,7 @@ Output strictly valid JSON matching the requested schema.`;
    */
   private static extractSampleMetadata(dataset: ImportedDataset): Record<string, any[]> {
     const result: Record<string, any[]> = {};
-    const sampleLimit = 10;
+    const sampleLimit = 15;
 
     for (const col of dataset.columns) {
       const distinctSet = new Set<any>();
@@ -915,7 +1048,7 @@ Output strictly valid JSON matching the requested schema.`;
           }
         }
       }
-      const candidateRows = (dataset as any).rows || (dataset as any).sampleRows || [];
+      const candidateRows = (dataset as any).rows || (dataset as any).sampleRows || dataset.previewRows || [];
       if (Array.isArray(candidateRows)) {
         for (const row of candidateRows) {
           const val = row[col.name];
