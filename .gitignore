@@ -10,3 +10,6 @@ coverage/
 
 data/*.sqlite
 data/*.sqlite.*
+# Local runtime configuration
+data/ai_provider_config.json
+data/saved_connections.json
