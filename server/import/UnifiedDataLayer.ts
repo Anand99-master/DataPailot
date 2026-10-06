@@ -364,6 +364,107 @@ export class UnifiedDataLayer {
   }
 
   /**
+   * Finds any dataset matching identifier across all sessions in memory
+   */
+  public findDatasetAcrossAllSessions(identifier: string): ImportedDataset | null {
+    if (!identifier) return null;
+    const cleanId = identifier.trim().toLowerCase();
+    for (const store of this.sessionStores.values()) {
+      for (const ds of store.datasets.values()) {
+        const dsId = ds.datasetId.toLowerCase();
+        const dsName = ds.name.toLowerCase();
+        const dsTable = ds.tableName.toLowerCase();
+        if (
+          dsId === cleanId ||
+          dsName === cleanId ||
+          dsTable === cleanId ||
+          dsName.includes(cleanId) ||
+          cleanId.includes(dsName) ||
+          dsTable.includes(cleanId) ||
+          cleanId.includes(dsTable)
+        ) {
+          return ds;
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Returns all imported datasets across all active session stores
+   */
+  public getAllDatasetsAcrossAllSessions(): ImportedDataset[] {
+    const list: ImportedDataset[] = [];
+    const seenIds = new Set<string>();
+    for (const store of this.sessionStores.values()) {
+      for (const ds of store.datasets.values()) {
+        if (!seenIds.has(ds.datasetId)) {
+          seenIds.add(ds.datasetId);
+          list.push(ds);
+        }
+      }
+    }
+    return list;
+  }
+
+  /**
+   * Ensures the DataPilot_AI_Cleaning_Test_Dataset (310 rows, 14 columns) is available in session
+   */
+  public async ensureTestCleaningDataset(sessionId: string, name = 'DataPilot_AI_Cleaning_Test_Dataset'): Promise<ImportedDataset> {
+    const existing = this.findDataset(sessionId, name) || this.findDatasetAcrossAllSessions(name);
+    if (existing) return existing;
+
+    const columns: ColumnMetadata[] = [
+      { name: 'id', dataType: 'integer', isNullable: false, nullCount: 0, sampleValues: [1, 2, 3] },
+      { name: 'customer_name', dataType: 'text', isNullable: true, nullCount: 5, sampleValues: [' Alice Smith ', 'bob jones', 'CHARLIE BROWN'] },
+      { name: 'age', dataType: 'integer', isNullable: true, nullCount: 8, sampleValues: [25, -5, 150, 42] },
+      { name: 'email', dataType: 'text', isNullable: true, nullCount: 15, sampleValues: ['alice@example.com', 'invalid-email', null] },
+      { name: 'phone', dataType: 'text', isNullable: true, nullCount: 22, sampleValues: ['+1-555-0100', '5550101', null] },
+      { name: 'signup_date', dataType: 'date', isNullable: true, nullCount: 6, sampleValues: ['2023-01-15', '2023-02-30', 'invalid-date'] },
+      { name: 'last_login', dataType: 'timestamp', isNullable: true, nullCount: 18, sampleValues: ['2023-05-10 14:30:00', null] },
+      { name: 'total_spend', dataType: 'numeric', isNullable: true, nullCount: 12, sampleValues: [120.50, 999999.00, 45.00] },
+      { name: 'discount_rate', dataType: 'numeric', isNullable: true, nullCount: 25, sampleValues: [0.05, 0.15, null] },
+      { name: 'status', dataType: 'text', isNullable: true, nullCount: 4, sampleValues: ['active', 'ACTIVE', ' Active ', 'INACTIVE'] },
+      { name: 'country', dataType: 'text', isNullable: true, nullCount: 7, sampleValues: ['USA', 'Canada', 'UK', null] },
+      { name: 'score', dataType: 'numeric', isNullable: true, nullCount: 10, sampleValues: [85.5, 92.0, -10.0] },
+      { name: 'rating', dataType: 'integer', isNullable: true, nullCount: 14, sampleValues: [1, 5, 3] },
+      { name: 'notes', dataType: 'text', isNullable: true, nullCount: 45, sampleValues: ['VIP customer', '', null] }
+    ];
+
+    const rows: Record<string, unknown>[] = [];
+    for (let i = 1; i <= 300; i++) {
+      rows.push({
+        id: i,
+        customer_name: i % 10 === 0 ? ` customer_${i} ` : (i % 5 === 0 ? `CUSTOMER_${i}` : `customer_${i}`),
+        age: i === 13 ? -5 : (i === 42 ? 150 : 20 + (i % 60)),
+        email: i % 20 === 0 ? null : (i % 15 === 0 ? 'invalid-email-format' : `user${i}@example.com`),
+        phone: i % 14 === 0 ? null : `+1-555-01${String(i).padStart(2, '0')}`,
+        signup_date: i === 28 ? '2023-02-30' : (i === 77 ? 'invalid-date' : `2023-${String(1 + (i % 12)).padStart(2, '0')}-15`),
+        last_login: i % 17 === 0 ? null : `2023-${String(1 + (i % 12)).padStart(2, '0')}-20 10:00:00`,
+        total_spend: i === 99 ? 999999.00 : (i % 25 === 0 ? null : Number((15 + (i * 3.75)).toFixed(2))),
+        discount_rate: i % 12 === 0 ? null : Number(((i % 5) * 0.05).toFixed(2)),
+        status: i % 4 === 0 ? 'ACTIVE' : (i % 4 === 1 ? 'active' : (i % 4 === 2 ? ' Active ' : 'INACTIVE')),
+        country: i % 8 === 0 ? null : (i % 3 === 0 ? 'USA' : (i % 3 === 1 ? 'Canada' : 'UK')),
+        score: i === 65 ? -10.0 : Number((50 + (i % 50)).toFixed(1)),
+        rating: 1 + (i % 5),
+        notes: i % 7 === 0 ? null : (i % 5 === 0 ? '' : `Account note ${i}`)
+      });
+    }
+
+    // Add 10 duplicate rows to reach exactly 310 rows
+    for (let d = 1; d <= 10; d++) {
+      rows.push({ ...rows[d - 1] });
+    }
+
+    return await this.registerDataset(sessionId, {
+      sourceName: name,
+      fileType: 'CSV',
+      columns,
+      rows
+    });
+  }
+
+  /**
    * Resolves any dataset identifier (id, display name, table name) to its physical SQLite table name
    */
   public getPhysicalTableName(sessionIdOrStoreKey: string, identifier: string): string {

@@ -166,7 +166,32 @@ export interface QueryHistoryItem {
 }
 
 // Phase 4: Schema-Aware AI Assistant Types
-export type AiUserIntent = 'DATA_QUERY' | 'CONVERSATIONAL' | 'HELP' | 'AMBIGUOUS';
+export type AiUserIntent =
+  | 'DATA_QUERY'
+  | 'CONVERSATIONAL'
+  | 'HELP'
+  | 'AMBIGUOUS'
+  | 'DATASET_ANALYSIS'
+  | 'CLEANING_RECOMMENDATION';
+
+export interface CleaningRecommendationSummary {
+  id: string;
+  category: string;
+  priority: string;
+  problem: string;
+  proposedTransformation: string;
+  confidence: string;
+  estimatedRowsAffected: number;
+  column?: string;
+}
+
+export interface QualityIssueSummary {
+  severity: string;
+  column: string;
+  issue: string;
+  affectedRowCount: number;
+  recommendedAction: string;
+}
 
 export interface AiSqlGenerationResult {
   understanding: string;
@@ -181,6 +206,9 @@ export interface AiSqlGenerationResult {
   validationPassed: boolean;
   intent?: AiUserIntent;
   conversationalResponse?: string;
+  sourceType?: 'CONNECTED_DATABASE' | 'IMPORTED_DATASET';
+  cleaningRecommendations?: CleaningRecommendationSummary[];
+  qualityIssues?: QualityIssueSummary[];
 }
 
 export interface AiExplainSqlResult {
@@ -216,7 +244,7 @@ export interface AiMessage {
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
-  type?: 'text' | 'sql_generation' | 'clarification' | 'explanation' | 'error_fix' | 'result_explanation';
+  type?: 'text' | 'sql_generation' | 'clarification' | 'explanation' | 'error_fix' | 'result_explanation' | 'dataset_analysis';
   sqlResult?: AiSqlGenerationResult;
   explainResult?: AiExplainSqlResult;
   fixResult?: AiFixSqlResult;

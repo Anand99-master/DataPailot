@@ -1290,6 +1290,8 @@ SELECT table_name, table_type FROM information_schema.tables WHERE table_schema 
                 }
               : null
           }
+          activeDataset={activeDataset}
+          activeWorkspaceView={activeWorkspaceView}
           onRunGeneratedQuery={handleRunGeneratedQuery}
           onEditGeneratedQuery={handleEditGeneratedQuery}
           pendingExplainSql={pendingExplainSql}

@@ -331,13 +331,21 @@ export class DatabaseApiClient {
 
   public static async generateSqlWithAi(
     question: string,
-    selectedTable?: { schema: string; name: string },
-    conversationHistory?: { role: 'user' | 'assistant'; content: string; sql?: string }[]
+    selectedTable?: { schema: string; name: string; datasetId?: string },
+    conversationHistory?: { role: 'user' | 'assistant'; content: string; sql?: string }[],
+    datasetId?: string,
+    sourceType?: 'CONNECTED_DATABASE' | 'IMPORTED_DATASET'
   ): Promise<AiSqlGenerationResult> {
     const res = await fetch('/api/database/ai/generate-sql', {
       method: 'POST',
       headers: this.getHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ question, selectedTable, conversationHistory })
+      body: JSON.stringify({
+        question,
+        selectedTable,
+        conversationHistory,
+        datasetId,
+        sourceType
+      })
     });
     const data = await this.handleResponse<{ success: boolean; data: AiSqlGenerationResult }>(res);
     return data.data;

@@ -5,6 +5,9 @@ import { QuerySafetyValidator } from '../database/QuerySafetyValidator';
 import { ConnectionManager } from '../database/ConnectionManager';
 import { Logger } from '../utils/logger';
 import { IntentClassificationService, AiIntentType } from './IntentClassificationService';
+import { UnifiedDataLayer } from '../import/UnifiedDataLayer';
+import { AiCleaningService } from './AiCleaningService';
+import { ImportedDataset } from '../../src/types/import';
 
 export interface SqlGenerationRequest {
   question: string;
@@ -60,10 +63,67 @@ export interface FixSqlErrorResponse {
   validationPassed: boolean;
 }
 
+function isCleaningOrAnalysisRequest(question: string): boolean {
+  const norm = (question || '').toLowerCase();
+  const cleaningTerms = [
+    'clean', 'cleaning', 'cleanse', 'remediation', 'pipeline',
+    'recommend', 'recommendation', 'recommendations', 'step', 'steps',
+    'quality', 'profile', 'profiling', 'audit', 'health', 'issues', 'issue',
+    'missing', 'null', 'nulls', 'impute', 'fill', 'empty',
+    'duplicate', 'duplicates', 'dedup', 'deduplicate',
+    'outlier', 'outliers', 'anomaly', 'anomalies',
+    'casing', 'standardize', 'standardization', 'whitespace', 'trim',
+    'convert', 'type', 'types', 'format', 'date format', 'inconsistent',
+    'analyze this dataset', 'analyze dataset', 'deeply analyze', 'dataset analysis',
+    'examine dataset', 'inspect dataset', 'what is wrong', 'data problem'
+  ];
+  return cleaningTerms.some(term => norm.includes(term));
+}
+
 export class AiAssistantService {
   /**
-  * Generates schema-aware read-only SQL from natural language
-   */
+  * Formats AI/deterministic cleaning plan into clean, comprehensive markdown for the AI Assistant panel
+  */
+  private static formatCleaningPlanMarkdown(dataset: ImportedDataset, plan: any): string {
+    const lines: string[] = [];
+    lines.push(`### 🧹 Dataset Health & AI Cleaning Analysis`);
+    lines.push(`**Dataset**: \`${dataset.name}\` (${dataset.rowCount.toLocaleString()} rows, ${dataset.columns.length} columns, ${dataset.fileType || 'CSV'})\n`);
+    lines.push(`- **Current Data Quality Score**: **${plan.currentDqScore || 100}/100**`);
+    lines.push(`- **Estimated Score After Remediation**: **${plan.estimatedDqScore || 100}/100** (+${Math.max(0, (plan.estimatedDqScore || 100) - (plan.currentDqScore || 100))} pts)`);
+    lines.push(`- **Total Recommendations**: **${plan.totalRecommendations || 0}** (${plan.highConfidenceCount || 0} High Confidence, ${plan.criticalIssuesCount || 0} Critical Issues)\n`);
+    lines.push(`---`);
+    lines.push(`\n### 🔍 Data Quality Profile Summary:`);
+    lines.push(`- 👥 **Duplicate Rows**: ${plan.stats?.duplicatesCount > 0 ? `**${plan.stats.duplicatesCount} duplicate rows** identified` : '✅ No duplicate rows'}`);
+    lines.push(`- ❓ **Missing Values**: ${plan.stats?.missingValuesCount > 0 ? `**${plan.stats.missingValuesCount} missing/null entries** detected` : '✅ Complete records'}`);
+    lines.push(`- 🔠 **Inconsistent Text / Data Types**: ${plan.stats?.typeIssuesCount > 0 ? `**${plan.stats.typeIssuesCount} type / casing inconsistencies**` : '✅ Consistent typing'}`);
+    lines.push(`- 📅 **Date Formatting**: ${plan.stats?.dateIssuesCount > 0 ? `**${plan.stats.dateIssuesCount} date format anomalies**` : '✅ Standardized dates'}`);
+    lines.push(`- 📊 **Numeric Outliers**: ${plan.stats?.outliersCount > 0 ? `**${plan.stats.outliersCount} statistical outliers (IQR/Z-Score)**` : '✅ Normal distributions'}\n`);
+    lines.push(`---`);
+    lines.push(`\n### 🛡️ Recommended Safe Cleaning Steps:\n`);
+
+    if (Array.isArray(plan.recommendations) && plan.recommendations.length > 0) {
+      plan.recommendations.forEach((rec: any, idx: number) => {
+        lines.push(`${idx + 1}. **[${rec.priority || 'Medium'} Priority] ${rec.proposedTransformation || rec.transformationType}**`);
+        lines.push(`   - **Target Column**: \`${rec.column || 'Dataset-level'}\` | **Confidence**: ${rec.confidence || 'High'} | **Risk**: ${rec.risk || 'Low'}`);
+        lines.push(`   - **Issue**: ${rec.problem || 'Detected data quality anomaly.'}`);
+        lines.push(`   - **Impact**: ${rec.why || 'Prevents reporting skew and query errors.'}`);
+        lines.push(`   - **Remediation**: ${rec.whatCouldChange || 'Applies safe non-destructive transformation.'} *(Est. ~${rec.estimatedRowsAffected || 0} rows)*`);
+        if (rec.sampleBefore && rec.sampleBefore.length > 0) {
+          lines.push(`   - *Sample Before*: \`${rec.sampleBefore.slice(0, 3).join(', ')}\` → *Sample After*: \`${(rec.sampleAfter || []).slice(0, 3).join(', ')}\``);
+        }
+        lines.push('');
+      });
+    } else {
+      lines.push(`✨ No urgent data quality issues detected. The dataset is in good condition for analysis.`);
+    }
+
+    lines.push(`\n💡 *You can apply and stage these remediation steps directly in the **Data Cleaning** workspace.*`);
+    return lines.join('\n');
+  }
+
+  /**
+  * Generates schema-aware read-only SQL or dataset cleaning recommendations from natural language
+  */
   public static async generateSql(request: SqlGenerationRequest): Promise<SqlGenerationResponse> {
     // 0. Intent Classification: check if message is CONVERSATIONAL, HELP, or AMBIGUOUS
     const classification = IntentClassificationService.classify(request.question);
@@ -112,19 +172,211 @@ export class AiAssistantService {
       };
     }
 
-    // 1. DATA_QUERY: Check AI configuration
+    // 1. Source Detection: Identify whether we have a CONNECTED_DATABASE or an IMPORTED_DATASET
+    const udl = UnifiedDataLayer.getInstance();
+    const adapter = ConnectionManager.getInstance().getAdapter(request.sessionId);
+    const isDbConnected = Boolean(adapter && adapter.isConnected());
+    const sessionDatasets = udl.getDatasets(request.sessionId);
+
+    // Resolve active imported dataset if applicable
+    let activeImportedDataset: ImportedDataset | null = null;
+    if (request.selectedTable?.schema === 'imported') {
+      activeImportedDataset = udl.findDataset(request.sessionId, request.selectedTable.name) ||
+                             udl.getDatasetByTableName(request.sessionId, request.selectedTable.name);
+    } else if (request.selectedTable?.name) {
+      activeImportedDataset = udl.findDataset(request.sessionId, request.selectedTable.name) ||
+                             udl.getDatasetByTableName(request.sessionId, request.selectedTable.name);
+    }
+
+    if (!activeImportedDataset && !isDbConnected && sessionDatasets.length > 0) {
+      activeImportedDataset = sessionDatasets[0];
+    }
+
+    // If neither connected database nor imported dataset is present
+    if (!isDbConnected && !activeImportedDataset && sessionDatasets.length === 0) {
+      throw new Error('Database is not connected. Please connect to a database first to ask questions about your data.');
+    }
+
+    // 2. IMPORTED_DATASET SOURCE MODE
+    if (activeImportedDataset || (!isDbConnected && sessionDatasets.length > 0)) {
+      const targetDataset = activeImportedDataset || sessionDatasets[0];
+      const isCleaningAnalysis = isCleaningOrAnalysisRequest(request.question);
+
+      // 2A: Imported dataset cleaning & quality recommendations request (NO SQL required)
+      if (isCleaningAnalysis) {
+        try {
+          const plan = await AiCleaningService.analyzeDataset(request.sessionId, targetDataset.datasetId);
+          const explanationMarkdown = this.formatCleaningPlanMarkdown(targetDataset, plan);
+
+          return {
+            understanding: `Dataset Cleaning Analysis & Remediation Plan for "${targetDataset.name}" (${targetDataset.rowCount.toLocaleString()} rows, ${targetDataset.columns.length} columns)`,
+            sql: '',
+            tablesUsed: [targetDataset.name || targetDataset.tableName],
+            explanation: explanationMarkdown,
+            assumptions: [
+              `Full dataset profile analyzed (${targetDataset.rowCount.toLocaleString()} rows, ${targetDataset.columns.length} columns)`,
+              `${plan.stats?.missingValuesCount || 0} missing values and ${plan.stats?.duplicatesCount || 0} duplicate rows evaluated across full dataset`,
+              `Recommendations provide non-destructive transformations`
+            ],
+            warnings: (plan.criticalIssuesCount || 0) > 0
+              ? [`Found ${plan.criticalIssuesCount} critical data quality issues requiring remediation.`]
+              : [],
+            validationPassed: true
+          };
+        } catch (err: any) {
+          Logger.warn('Dataset cleaning analysis encountered an issue, producing profile summary:', { error: String(err) });
+          return {
+            understanding: `Data Summary for "${targetDataset.name}" (${targetDataset.rowCount.toLocaleString()} rows, ${targetDataset.columns.length} columns)`,
+            sql: '',
+            tablesUsed: [targetDataset.name || targetDataset.tableName],
+            explanation: `### 📊 Dataset Overview: **${targetDataset.name}**\n\n- **Total Rows**: ${targetDataset.rowCount.toLocaleString()}\n- **Total Columns**: ${targetDataset.columns.length}\n- **Format**: ${targetDataset.fileType || 'Imported'}\n- **Columns**: ${targetDataset.columns.map(c => `\`${c.name}\` (${c.dataType})`).join(', ')}\n\n💡 *Use the Data Cleaning tab to configure automated transformation steps.*`,
+            assumptions: [`Profile built from full dataset metadata`],
+            warnings: [],
+            validationPassed: true
+          };
+        }
+      }
+
+      // 2B: Imported dataset analytical SQL query (SQLite in UnifiedDataLayer)
+      if (!isGeminiConfigured()) {
+        throw new Error(
+          'AI service is not configured. Please set the GEMINI_API_KEY environment secret in the Settings panel.'
+        );
+      }
+
+      const schemaContext = SchemaContextService.buildContextForDatasets(
+        sessionDatasets.length > 0 ? sessionDatasets : [targetDataset],
+        request.question,
+        request.selectedTable
+      );
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        throw new Error('AI client could not be initialized.');
+      }
+
+      let currentAttempt = 0;
+      let retryFeedback = '';
+
+      while (currentAttempt < 2) {
+        currentAttempt++;
+
+        const prompt = this.buildSqlGenerationPrompt(
+          request.question,
+          schemaContext.formattedPromptContext,
+          'SQLite',
+          request.conversationHistory,
+          retryFeedback
+        );
+
+        const response = await generateContentWithFallback({
+          contents: prompt,
+          config: {
+            temperature: 0.1,
+            responseMimeType: 'application/json'
+          }
+        });
+
+        const responseText = response.text || '';
+        let parsed: any;
+        try {
+          parsed = JSON.parse(responseText);
+        } catch {
+          const cleaned = responseText.replace(/```json/gi, '').replace(/```/g, '').trim();
+          parsed = JSON.parse(cleaned);
+        }
+
+        if (parsed.clarificationNeeded) {
+          return {
+            understanding: parsed.understanding || request.question,
+            sql: '',
+            tablesUsed: [],
+            explanation: parsed.explanation || 'Clarification needed.',
+            assumptions: [],
+            warnings: parsed.warnings || [],
+            clarificationNeeded: true,
+            clarificationQuestion: parsed.clarificationQuestion || 'Could you clarify which column you would like to analyze?',
+            clarificationOptions: Array.isArray(parsed.clarificationOptions) ? parsed.clarificationOptions : [],
+            validationPassed: true
+          };
+        }
+
+        const generatedSql = (parsed.sql || '').trim();
+
+        if (!generatedSql) {
+          return {
+            understanding: parsed.understanding || request.question,
+            sql: '',
+            tablesUsed: [],
+            explanation: parsed.explanation || 'Cannot formulate query with available dataset columns.',
+            assumptions: parsed.assumptions || [],
+            warnings: parsed.warnings || ['The dataset does not contain the required fields.'],
+            validationPassed: false
+          };
+        }
+
+        const safetyResult = QuerySafetyValidator.validate(generatedSql);
+        if (!safetyResult.isValid) {
+          if (currentAttempt < 2) {
+            retryFeedback = `SECURITY REJECTION: The generated SQL was rejected: ${safetyResult.error}. Generate only read-only single-statement SELECT queries.`;
+            continue;
+          } else {
+            return {
+              understanding: parsed.understanding || request.question,
+              sql: generatedSql,
+              tablesUsed: parsed.tablesUsed || [],
+              explanation: parsed.explanation || '',
+              assumptions: parsed.assumptions || [],
+              warnings: [`Safety validation failed: ${safetyResult.error}`],
+              validationPassed: false
+            };
+          }
+        }
+
+        const schemaValidation = SchemaValidator.validate(generatedSql, schemaContext.tables);
+        if (!schemaValidation.isValid) {
+          if (currentAttempt < 2) {
+            retryFeedback = `SCHEMA MISMATCH: ${schemaValidation.details}. Use only verified columns from the dataset.`;
+            continue;
+          } else {
+            return {
+              understanding: parsed.understanding || request.question,
+              sql: generatedSql,
+              tablesUsed: parsed.tablesUsed || [],
+              explanation: parsed.explanation || '',
+              assumptions: parsed.assumptions || [],
+              warnings: [`Schema validation warning: ${schemaValidation.details}`],
+              validationPassed: false
+            };
+          }
+        }
+
+        return {
+          understanding: parsed.understanding || request.question,
+          sql: generatedSql,
+          tablesUsed: Array.isArray(parsed.tablesUsed) ? parsed.tablesUsed : [targetDataset.tableName],
+          explanation: parsed.explanation || 'Generated read-only query matching your dataset question.',
+          assumptions: Array.isArray(parsed.assumptions) ? parsed.assumptions : [],
+          warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
+          validationPassed: true
+        };
+      }
+
+      throw new Error('Could not generate a valid query matching the dataset schema.');
+    }
+
+    // 3. CONNECTED_DATABASE SOURCE MODE: Check AI configuration
     if (!isGeminiConfigured()) {
       throw new Error(
         'AI service is not configured. Please set the GEMINI_API_KEY environment secret in the Settings panel.'
       );
     }
 
-    const adapter = ConnectionManager.getInstance().getAdapter(request.sessionId);
     if (!adapter || !adapter.isConnected()) {
       throw new Error('Database is not connected. Please connect to a database first to ask questions about your data.');
     }
 
-    // 1. Retrieve verified schema context from the live database
+    // Retrieve verified schema context from the live database
     const schemaContext = await SchemaContextService.buildContext(
       adapter,
       request.question,

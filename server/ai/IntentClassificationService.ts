@@ -1,4 +1,10 @@
-export type AiIntentType = 'DATA_QUERY' | 'CONVERSATIONAL' | 'HELP' | 'AMBIGUOUS';
+export type AiIntentType =
+  | 'DATA_QUERY'
+  | 'CONVERSATIONAL'
+  | 'HELP'
+  | 'AMBIGUOUS'
+  | 'DATASET_ANALYSIS'
+  | 'CLEANING_RECOMMENDATION';
 
 export interface IntentClassificationResult {
   intent: AiIntentType;

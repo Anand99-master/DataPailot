@@ -74,6 +74,7 @@ export class AiCleaningService {
       sourceSchema: source.sourceSchema,
       sourceTable: source.sourceTable
     };
+    (dataset as any).rows = source.rows;
 
     // 1. Get Data Quality Profile
     const profile = source.profile || (source.isDatabaseTable

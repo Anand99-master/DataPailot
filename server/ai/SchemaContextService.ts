@@ -5,6 +5,7 @@ import {
   DatabaseRelationship,
   TableColumnInfo
 } from '../database/DatabaseAdapter';
+import { ImportedDataset } from '../../src/types/import';
 
 export interface TableSchemaContext {
   schemaName: string;
@@ -123,6 +124,62 @@ export class SchemaContextService {
       databaseType: adapter.type,
       totalTablesCount: allTables.length,
       omittedTablesCount: allTables.length - relevantTables.length,
+      formattedPromptContext,
+      availableTableNames
+    };
+  }
+
+  public static buildContextForDatasets(
+    datasets: ImportedDataset[],
+    question: string,
+    selectedTable?: { schema: string; name: string }
+  ): SchemaContextResult {
+    if (!datasets || datasets.length === 0) {
+      return {
+        tables: [],
+        relationships: [],
+        databaseType: 'SQLite',
+        totalTablesCount: 0,
+        omittedTablesCount: 0,
+        formattedPromptContext: 'NO_TABLES_FOUND: No imported datasets or tables are currently loaded.',
+        availableTableNames: []
+      };
+    }
+
+    const availableTableNames = datasets.map(d => d.tableName);
+    const tableContexts: TableSchemaContext[] = datasets.map(ds => ({
+      schemaName: ds.schema || 'imported',
+      tableName: ds.tableName,
+      fullTableName: ds.tableName,
+      tableType: 'TABLE',
+      columns: ds.columns.map(c => ({
+        name: c.name,
+        dataType: c.dataType || 'text',
+        isNullable: c.isNullable !== false,
+        isPrimaryKey: false,
+        isForeignKey: false,
+        columnDefault: null
+      })),
+      primaryKeys: [],
+      foreignKeys: []
+    }));
+
+    const formattedPromptContext = this.formatContextString(
+      tableContexts,
+      [],
+      selectedTable,
+      datasets.length,
+      0,
+      'SQLite'
+    );
+
+    return {
+      tables: tableContexts,
+      relationships: [],
+      selectedTableContext: selectedTable ? selectedTable.name : (datasets[0] ? datasets[0].tableName : undefined),
+      databaseType: 'SQLite',
+      totalTablesCount: datasets.length,
+      omittedTablesCount: 0,
       formattedPromptContext,
       availableTableNames
     };

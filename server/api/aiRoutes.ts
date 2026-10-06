@@ -166,6 +166,19 @@ aiRoutes.post('/ai/generate-sql', async (req: Request, res: Response) => {
         durationMs,
         details: { question: result.clarificationQuestion }
       });
+    } else if (result.validationPassed && !result.sql && (result.explanation || result.understanding)) {
+      AuditLogger.record({
+        type: 'AI_DATASET_ANALYSIS',
+        sessionId,
+        status: 'success',
+        durationMs,
+        details: { tablesUsed: result.tablesUsed }
+      });
+      Logger.info('AI analyzed dataset successfully', {
+        sessionId,
+        tablesUsed: result.tablesUsed,
+        durationMs
+      });
     } else {
       AuditLogger.record({
         type: 'AI_SQL_REJECTED',

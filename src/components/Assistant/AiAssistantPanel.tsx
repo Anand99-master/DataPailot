@@ -97,6 +97,18 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   // Active chat conversation
   const [messages, setMessages] = useState<AiMessage[]>([]);
   const chatScrollRef = useRef<HTMLDivElement>(null);
+  const timersRef = useRef<NodeJS.Timeout[]>([]);
+
+  const clearTimers = () => {
+    timersRef.current.forEach(t => clearTimeout(t));
+    timersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => {
+      clearTimers();
+    };
+  }, []);
 
   const refreshAiStatus = () => {
     DatabaseApiClient.getAiStatus()
@@ -179,6 +191,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
     }
 
     try {
+      clearTimers();
       setPanelState('thinking');
 
       // Brief visual state transitions for clarity
@@ -189,6 +202,8 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       const timerVal = setTimeout(() => {
         setPanelState('validating');
       }, 1200);
+
+      timersRef.current = [timerGen, timerVal];
 
       // Build recent conversation history context
       const historyContext = messages.slice(-4).map(m => ({
@@ -207,8 +222,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         historyContext
       );
 
-      clearTimeout(timerGen);
-      clearTimeout(timerVal);
+      clearTimers();
 
       if (result.intent === 'CONVERSATIONAL' || result.intent === 'HELP') {
         setPanelState('idle');
@@ -231,6 +245,18 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
           sqlResult: result
         };
         setMessages(prev => [...prev, assistantMsg]);
+      } else if (!result.sql && (result.explanation || result.understanding)) {
+        // Dataset cleaning analysis, recommendations, or conversational analysis without SQL
+        setPanelState('idle');
+        const assistantMsg: AiMessage = {
+          id: String(Date.now() + 1),
+          role: 'assistant',
+          content: result.explanation || result.understanding,
+          timestamp: new Date().toISOString(),
+          type: 'text',
+          sqlResult: result
+        };
+        setMessages(prev => [...prev, assistantMsg]);
       } else {
         setPanelState('ready_for_review');
         const assistantMsg: AiMessage = {
@@ -244,6 +270,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         setMessages(prev => [...prev, assistantMsg]);
       }
     } catch (err: any) {
+      clearTimers();
       setPanelState('error');
       setErrorMessage(err.message || 'Failed to generate query');
       const errAssistantMsg: AiMessage = {
@@ -806,9 +833,9 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
           <div className="flex items-center space-x-2.5 p-3 rounded-lg bg-indigo-950/20 border border-indigo-900/40 text-indigo-300 text-xs animate-pulse">
             <div className="w-4 h-4 rounded-full border-2 border-indigo-400/20 border-t-indigo-400 animate-spin flex-shrink-0" />
             <div>
-              {panelState === 'thinking' && <span>Inspecting live schema &amp; relationships...</span>}
-              {panelState === 'generating' && <span>Generating PostgreSQL analytical query...</span>}
-              {panelState === 'validating' && <span>Validating SQL safety &amp; verified identifiers...</span>}
+              {panelState === 'thinking' && <span>Inspecting schema &amp; data profile...</span>}
+              {panelState === 'generating' && <span>Generating analytical response...</span>}
+              {panelState === 'validating' && <span>Validating safety &amp; verified identifiers...</span>}
             </div>
           </div>
         )}
