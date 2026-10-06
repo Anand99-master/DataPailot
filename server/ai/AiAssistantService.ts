@@ -305,6 +305,9 @@ export class AiAssistantService {
               estimatedRowsAffected: r.estimatedRowsAffected || 0,
               column: r.column,
               transformationType: r.transformationType,
+              risk: r.risk || 'Low',
+              why: r.why || '',
+              whatCouldChange: r.whatCouldChange || '',
               sampleBefore: r.sampleBefore,
               sampleAfter: r.sampleAfter
             }))

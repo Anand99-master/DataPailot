@@ -183,6 +183,12 @@ export interface CleaningRecommendationSummary {
   confidence: string;
   estimatedRowsAffected: number;
   column?: string;
+  risk?: string;
+  why?: string;
+  whatCouldChange?: string;
+  transformationType?: string;
+  sampleBefore?: any[];
+  sampleAfter?: any[];
 }
 
 export interface QualityIssueSummary {

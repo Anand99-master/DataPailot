@@ -24,6 +24,7 @@ import {
   Settings
 } from 'lucide-react';
 import { AiProviderSettingsModal } from '../Settings/AiProviderSettingsModal';
+import { DatasetAnalysisResponseView } from './DatasetAnalysisResponseView';
 import {
   DiscoveredTable,
   AiSqlGenerationResult,
@@ -44,6 +45,7 @@ interface AiAssistantPanelProps {
   activeWorkspaceView?: string;
   onRunGeneratedQuery: (sql: string) => void;
   onEditGeneratedQuery: (sql: string) => void;
+  onNavigateToCleaning?: () => void;
   // External trigger requests
   pendingExplainSql?: string | null;
   onClearPendingExplainSql?: () => void;
@@ -70,6 +72,97 @@ type PanelState =
   | 'success'
   | 'error';
 
+function renderFormattedInline(text: string): React.ReactNode[] {
+  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
+  return tokens.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <strong key={i} className="font-semibold text-slate-100">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return (
+        <code key={i} className="px-1 py-0.5 rounded bg-slate-900 text-indigo-300 border border-slate-800 font-mono text-[10px]">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith('*') && part.endsWith('*')) {
+      return (
+        <em key={i} className="italic text-slate-300">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    return <span key={i}>{part}</span>;
+  });
+}
+
+export const FormattedMarkdown: React.FC<{ content: string; className?: string }> = ({ content, className = '' }) => {
+  const lines = content.split('\n');
+  return (
+    <div className={`space-y-1.5 text-slate-300 ${className}`}>
+      {lines.map((line, idx) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={idx} className="h-0.5" />;
+
+        if (trimmed.startsWith('### ')) {
+          return (
+            <h4 key={idx} className="text-xs font-bold text-slate-100 mt-2 mb-1 flex items-center gap-1.5">
+              {renderFormattedInline(trimmed.replace(/^###\s+/, ''))}
+            </h4>
+          );
+        }
+        if (trimmed.startsWith('## ')) {
+          return (
+            <h3 key={idx} className="text-xs font-bold text-indigo-300 mt-2 mb-1 flex items-center gap-1.5">
+              {renderFormattedInline(trimmed.replace(/^##\s+/, ''))}
+            </h3>
+          );
+        }
+        if (trimmed.startsWith('# ')) {
+          return (
+            <h2 key={idx} className="text-sm font-bold text-indigo-200 mt-2.5 mb-1 flex items-center gap-1.5">
+              {renderFormattedInline(trimmed.replace(/^#\s+/, ''))}
+            </h2>
+          );
+        }
+        if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+          return (
+            <div key={idx} className="flex items-start space-x-1.5 text-[11px] leading-relaxed pl-1">
+              <span className="text-indigo-400 mt-0.5 flex-shrink-0">•</span>
+              <div className="flex-1 min-w-0">
+                {renderFormattedInline(trimmed.replace(/^[-*]\s+/, ''))}
+              </div>
+            </div>
+          );
+        }
+        if (/^\d+\.\s+/.test(trimmed)) {
+          const num = trimmed.match(/^(\d+)\.\s+/)?.[1];
+          return (
+            <div key={idx} className="flex items-start space-x-1.5 text-[11px] leading-relaxed pl-1">
+              <span className="text-indigo-400 font-mono text-[10px] mt-0.5 flex-shrink-0">{num}.</span>
+              <div className="flex-1 min-w-0">
+                {renderFormattedInline(trimmed.replace(/^\d+\.\s+/, ''))}
+              </div>
+            </div>
+          );
+        }
+        if (trimmed === '---' || trimmed === '***') {
+          return <hr key={idx} className="border-slate-800 my-1.5" />;
+        }
+        return (
+          <p key={idx} className="text-[11px] leading-relaxed">
+            {renderFormattedInline(line)}
+          </p>
+        );
+      })}
+    </div>
+  );
+};
+
 export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   isOpen,
   onToggle,
@@ -78,6 +171,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   activeWorkspaceView,
   onRunGeneratedQuery,
   onEditGeneratedQuery,
+  onNavigateToCleaning,
   pendingExplainSql,
   onClearPendingExplainSql,
   pendingExplainResults,
@@ -257,12 +351,16 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       } else if (!result.sql && (result.explanation || result.understanding)) {
         // Dataset cleaning analysis, recommendations, or conversational analysis without SQL
         setPanelState('idle');
+        const isDatasetAnalysis = result.intent === 'DATASET_ANALYSIS' ||
+          (result.cleaningRecommendations && result.cleaningRecommendations.length > 0) ||
+          (result.explanation && (result.explanation.includes('Dataset Overview & Health Analysis') || result.explanation.includes('Dataset Health & AI Cleaning Analysis')));
+
         const assistantMsg: AiMessage = {
           id: String(Date.now() + 1),
           role: 'assistant',
           content: result.explanation || result.understanding,
           timestamp: new Date().toISOString(),
-          type: 'text',
+          type: isDatasetAnalysis ? 'dataset_analysis' : 'text',
           sqlResult: result
         };
         setMessages(prev => [...prev, assistantMsg]);
@@ -641,12 +739,19 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                   <div className="flex items-center space-x-1.5 text-indigo-400 font-semibold text-[11px]">
                     <Bot className="w-3.5 h-3.5" />
                     <span>
-                      {msg.type === 'sql_generation' && 'Generated SQL'}
-                      {msg.type === 'clarification' && 'Clarification Needed'}
-                      {msg.type === 'explanation' && 'SQL Explanation'}
-                      {msg.type === 'result_explanation' && 'Result Summary'}
-                      {msg.type === 'error_fix' && 'Suggested SQL Fix'}
-                      {(!msg.type || msg.type === 'text') && 'DataPilot Assistant'}
+                      {(msg.type === 'dataset_analysis' || (msg.sqlResult?.cleaningRecommendations && msg.sqlResult.cleaningRecommendations.length > 0) || (msg.sqlResult?.intent === 'DATASET_ANALYSIS') || (msg.content && msg.content.includes('Dataset Overview & Health Analysis')))
+                        ? 'Dataset Health & Recommendations'
+                        : msg.type === 'sql_generation'
+                        ? 'Generated SQL'
+                        : msg.type === 'clarification'
+                        ? 'Clarification Needed'
+                        : msg.type === 'explanation'
+                        ? 'SQL Explanation'
+                        : msg.type === 'result_explanation'
+                        ? 'Result Summary'
+                        : msg.type === 'error_fix'
+                        ? 'Suggested SQL Fix'
+                        : 'DataPilot Assistant'}
                     </span>
                   </div>
                   <span className="text-[10px] text-slate-500 font-mono">
@@ -654,11 +759,30 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                   </span>
                 </div>
 
-                {/* Understanding description */}
-                {msg.content && (
-                  <p className="text-[11px] text-slate-300 leading-relaxed font-medium">
-                    {msg.content}
-                  </p>
+                {/* Structured Dataset Analysis View */}
+                {(msg.type === 'dataset_analysis' || (msg.sqlResult?.cleaningRecommendations && msg.sqlResult.cleaningRecommendations.length > 0) || (msg.sqlResult?.intent === 'DATASET_ANALYSIS') || (msg.content && msg.content.includes('Dataset Overview & Health Analysis'))) ? (
+                  <DatasetAnalysisResponseView
+                    sqlResult={
+                      msg.sqlResult || {
+                        understanding: 'Dataset Cleaning Analysis',
+                        sql: '',
+                        tablesUsed: [],
+                        explanation: msg.content,
+                        assumptions: [],
+                        warnings: [],
+                        validationPassed: true,
+                        intent: 'DATASET_ANALYSIS'
+                      }
+                    }
+                    onNavigateToCleaning={onNavigateToCleaning}
+                  />
+                ) : (
+                  <>
+                    {/* Understanding description */}
+                    {msg.content && (
+                      <FormattedMarkdown content={msg.content} />
+                    )}
+                  </>
                 )}
 
                 {/* Clarification Options */}
