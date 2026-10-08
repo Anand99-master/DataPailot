@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { Logger } from '../../utils/logger';
 import {
   IAiProviderAdapter,
   AiProviderCapabilities,
@@ -140,6 +141,7 @@ export class GeminiProvider implements IAiProviderAdapter {
       genConfig.systemInstruction = params.systemInstruction;
     }
 
+    const fallbackModel = 'gemini-3.1-flash-lite';
     try {
       const res = await ai.models.generateContent({
         model,
@@ -154,12 +156,55 @@ export class GeminiProvider implements IAiProviderAdapter {
       };
     } catch (err: any) {
       const errorStr = String(err?.message || err || '');
+      const isTransientOrQuota =
+        errorStr.includes('504') ||
+        errorStr.includes('DEADLINE_EXCEEDED') ||
+        errorStr.includes('503') ||
+        errorStr.includes('UNAVAILABLE') ||
+        errorStr.includes('429') ||
+        errorStr.includes('RESOURCE_EXHAUSTED');
+
+      if (isTransientOrQuota && model !== fallbackModel) {
+        Logger.warn(`Gemini model '${model}' failed with ${errorStr.substring(0, 100)}, attempting fallback model '${fallbackModel}'`);
+        try {
+          const fallbackRes = await ai.models.generateContent({
+            model: fallbackModel,
+            contents: formattedContents,
+            config: genConfig
+          });
+
+          return {
+            text: fallbackRes.text || '',
+            modelUsed: fallbackModel,
+            providerId: this.capabilities.id
+          };
+        } catch (fallbackErr: any) {
+          Logger.error(`Gemini fallback model '${fallbackModel}' also failed:`, fallbackErr);
+        }
+      }
+
       if (errorStr.includes('404') || errorStr.includes('NOT_FOUND')) {
         throw new Error(`Gemini model '${model}' is not available. Please select a valid model in AI Provider Settings.`);
       }
       if (errorStr.includes('401') || errorStr.includes('API_KEY_INVALID')) {
         throw new Error('Invalid Gemini API key. Please update key in AI Provider Settings.');
       }
+      if (errorStr.includes('DEADLINE_EXCEEDED') || errorStr.includes('504')) {
+        throw new Error('Gemini API request timed out (DEADLINE_EXCEEDED). Please retry your question or switch model in AI Provider Settings.');
+      }
+      if (errorStr.includes('RESOURCE_EXHAUSTED') || errorStr.includes('429')) {
+        throw new Error('Gemini quota or rate limit exceeded. Please wait a moment and retry, or configure an alternative AI provider.');
+      }
+
+      try {
+        const parsed = JSON.parse(err.message || errorStr);
+        if (parsed?.error?.message) {
+          throw new Error(`Gemini error: ${parsed.error.message}`);
+        }
+      } catch (parseErr: any) {
+        if (parseErr?.message?.startsWith('Gemini error:')) throw parseErr;
+      }
+
       throw err;
     }
   }

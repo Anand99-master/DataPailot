@@ -30,7 +30,7 @@ export class ConnectionManager {
 
   private constructor() {
     // Periodically clean up stale inactive connections (after 30 minutes of inactivity)
-    setInterval(() => {
+    const cleanupTimer = setInterval(() => {
       const now = Date.now();
       for (const [sessionId, conn] of this.connections.entries()) {
         if (now - conn.lastActive > 30 * 60 * 1000) {
@@ -39,6 +39,9 @@ export class ConnectionManager {
         }
       }
     }, 5 * 60 * 1000);
+    if (cleanupTimer.unref) {
+      cleanupTimer.unref();
+    }
   }
 
   public static getInstance(): ConnectionManager {

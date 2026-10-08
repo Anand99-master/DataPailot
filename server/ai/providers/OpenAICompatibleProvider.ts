@@ -6,6 +6,7 @@ import {
   AiModelInfo,
   AiProviderRuntimeConfig
 } from './IAiProviderAdapter';
+import { Logger } from '../../utils/logger';
 
 export class OpenAICompatibleProvider implements IAiProviderAdapter {
   public readonly capabilities: AiProviderCapabilities;
@@ -62,7 +63,7 @@ export class OpenAICompatibleProvider implements IAiProviderAdapter {
       const response = await fetch(url, {
         method: 'GET',
         headers: this.getHeaders(config),
-        signal: AbortSignal.timeout(3000)
+        signal: AbortSignal.timeout(5000)
       });
 
       if (!response.ok) {
@@ -115,7 +116,7 @@ export class OpenAICompatibleProvider implements IAiProviderAdapter {
       const response = await fetch(`${baseUrl}/models`, {
         method: 'GET',
         headers: this.getHeaders(config),
-        signal: AbortSignal.timeout(3000)
+        signal: AbortSignal.timeout(5000)
       });
 
       if (!response.ok) {
@@ -141,6 +142,10 @@ export class OpenAICompatibleProvider implements IAiProviderAdapter {
     const baseUrl = this.getResolvedBaseUrl(config);
     const model = (params.model || config.model || this.capabilities.defaultModel).trim();
 
+    if (this.capabilities.requiresApiKey && (!config.apiKey || !config.apiKey.trim())) {
+      throw new Error(`Missing API key for ${this.capabilities.name}. Please configure your API key in AI Provider Settings.`);
+    }
+
     // Standardize prompt/messages payload
     const messages: Array<{ role: string; content: string }> = [];
 
@@ -160,45 +165,173 @@ export class OpenAICompatibleProvider implements IAiProviderAdapter {
     const requestBody: Record<string, any> = {
       model,
       messages,
-      temperature: params.temperature ?? 0.1
+      temperature: params.temperature ?? 0.1,
+      max_tokens: 4096
     };
 
-    if (params.responseMimeType === 'application/json') {
+    // Models like Nemotron on OpenRouter do not support response_format: { type: 'json_object' }
+    const isNemotron = model.toLowerCase().includes('nemotron');
+    if (params.responseMimeType === 'application/json' && !isNemotron) {
       requestBody.response_format = { type: 'json_object' };
     }
 
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: this.getHeaders(config),
-      body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(4000)
-    });
+    const timeoutMs = Number(process.env.AI_REQUEST_TIMEOUT_MS) || 30000;
+
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: this.getHeaders(config),
+        body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+    } catch (err: any) {
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError' || err?.message?.includes('timeout') || err?.message?.includes('aborted')) {
+        Logger.error(`${this.capabilities.name} request timed out`, {
+          provider: this.capabilities.id,
+          model,
+          timeoutMs
+        });
+        throw new Error(`${this.capabilities.name} request timed out after ${Math.round(timeoutMs / 1000)} seconds. Check provider latency or choose a faster model.`);
+      }
+      throw err;
+    }
+
+    // Defensive retry: If 400 occurred and response_format was used, retry immediately without response_format
+    if (!response.ok && response.status === 400 && requestBody.response_format) {
+      const errText = await response.text().catch(() => '');
+      Logger.warn(`${this.capabilities.name} returned 400 with response_format, retrying without structured format`, {
+        provider: this.capabilities.id,
+        model,
+        error: errText.substring(0, 200)
+      });
+      delete requestBody.response_format;
+      try {
+        response = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: this.getHeaders(config),
+          body: JSON.stringify(requestBody),
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+      } catch (retryErr: any) {
+        if (retryErr?.name === 'TimeoutError' || retryErr?.name === 'AbortError') {
+          throw new Error(`${this.capabilities.name} request timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
+        }
+        throw retryErr;
+      }
+    }
 
     if (!response.ok) {
       const errBody = await response.text().catch(() => '');
       let jsonErr: any;
       try { jsonErr = JSON.parse(errBody); } catch {}
-      const errMsg = jsonErr?.error?.message || errBody || response.statusText;
+      const errMsg = jsonErr?.error?.message || jsonErr?.message || jsonErr?.detail || errBody || response.statusText;
 
-      if (response.status === 401) {
-        throw new Error(`Invalid API key for ${this.capabilities.name}. Please verify key in AI Provider Settings.`);
+      Logger.error(`${this.capabilities.name} API error`, {
+        provider: this.capabilities.id,
+        model,
+        status: response.status,
+        statusText: response.statusText,
+        error: typeof errMsg === 'string' ? errMsg.substring(0, 300) : 'Unknown error'
+      });
+
+      if (response.status === 401 || response.status === 403) {
+        throw new Error(`Authentication failed (${response.status}) for ${this.capabilities.name}. Please verify your API key in AI Provider Settings.`);
       }
       if (response.status === 404) {
-        throw new Error(`Model '${model}' not found or unsupported by ${this.capabilities.name}.`);
+        throw new Error(`Model '${model}' not found or unsupported by ${this.capabilities.name}. Check the model name in AI Provider Settings.`);
       }
       if (response.status === 429) {
         throw new Error(`Rate limit or quota exceeded for ${this.capabilities.name}. Please try again later.`);
       }
+      if (response.status === 400) {
+        throw new Error(`${this.capabilities.name} rejected the request (HTTP 400): ${typeof errMsg === 'string' ? errMsg.substring(0, 200) : 'Check configured model and provider settings.'}`);
+      }
 
-      throw new Error(`${this.capabilities.name} API error (${response.status}): ${errMsg.substring(0, 300)}`);
+      throw new Error(`${this.capabilities.name} API error (${response.status}): ${typeof errMsg === 'string' ? errMsg.substring(0, 300) : response.statusText}`);
     }
 
     const data = await response.json() as any;
-    const choice = data?.choices?.[0];
-    const generatedText = choice?.message?.content || choice?.text || '';
+
+    if (data?.error) {
+      const errDetails = typeof data.error === 'string' ? data.error : (data.error.message || JSON.stringify(data.error));
+      Logger.error(`${this.capabilities.name} returned error in response payload`, {
+        provider: this.capabilities.id,
+        model,
+        error: errDetails
+      });
+      throw new Error(`${this.capabilities.name} rejected the request: ${errDetails}`);
+    }
+
+    let generatedText = '';
+    const choices = Array.isArray(data?.choices) ? data.choices : [];
+    const choice = choices[0];
+
+    if (choice) {
+      // 1. Direct message content
+      const content = choice.message?.content;
+      if (typeof content === 'string') {
+        generatedText = content.trim();
+      } else if (Array.isArray(content)) {
+        generatedText = content
+          .map((part: any) => (typeof part === 'string' ? part : part?.text || ''))
+          .join('\n')
+          .trim();
+      }
+
+      // 2. Fallback to choice.text (legacy completions)
+      if (!generatedText && typeof choice.text === 'string') {
+        generatedText = choice.text.trim();
+      }
+
+      // 3. Fallback to reasoning / reasoning_content (Reasoning models e.g. Nemotron, DeepSeek R1)
+      if (!generatedText) {
+        const reasoning = choice.message?.reasoning || choice.message?.reasoning_content || choice.reasoning;
+        if (typeof reasoning === 'string' && reasoning.trim().length > 0) {
+          Logger.info(`Extracted content from ${this.capabilities.name} reasoning output`, {
+            provider: this.capabilities.id,
+            model,
+            reasoningLength: reasoning.length
+          });
+          const jsonMatch = reasoning.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
+          if (jsonMatch && jsonMatch[1]) {
+            generatedText = jsonMatch[1].trim();
+          } else {
+            const firstBrace = reasoning.indexOf('{');
+            const lastBrace = reasoning.lastIndexOf('}');
+            if (firstBrace !== -1 && lastBrace > firstBrace) {
+              generatedText = reasoning.substring(firstBrace, lastBrace + 1).trim();
+            } else {
+              generatedText = reasoning.trim();
+            }
+          }
+        }
+      }
+
+      // 4. Check for refusal
+      if (!generatedText && choice.message?.refusal) {
+        throw new Error(`${this.capabilities.name} model refused the request: ${choice.message.refusal}`);
+      }
+
+      // 5. Check finish_reason
+      if (!generatedText && choice.finish_reason === 'length') {
+        throw new Error(`${this.capabilities.name} response exceeded token limits (finish_reason: length). Please adjust token limits.`);
+      }
+      if (!generatedText && choice.finish_reason === 'content_filter') {
+        throw new Error(`${this.capabilities.name} response was filtered by content safety filters.`);
+      }
+    }
 
     if (!generatedText) {
-      throw new Error(`No response content generated by ${this.capabilities.name}.`);
+      Logger.error(`Empty completion received from ${this.capabilities.name}`, {
+        provider: this.capabilities.id,
+        model,
+        choicesLength: choices.length,
+        hasChoice: Boolean(choice),
+        hasMessage: Boolean(choice?.message),
+        finishReason: choice?.finish_reason
+      });
+      throw new Error(`${this.capabilities.name} rejected the request or returned no content. Check the configured model/provider settings.`);
     }
 
     return {

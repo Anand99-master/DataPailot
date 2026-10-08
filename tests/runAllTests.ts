@@ -61,6 +61,7 @@ import { runAiProviderSystemTests } from './testAiProviderSystem';
 import { runAiIntentRoutingTests } from './testAiIntentRouting';
 import { runAiImportedDatasetRegressionTests } from './testAiImportedDatasetAssistant';
 import { runAiImportedDatasetAnalysisTests } from './testAiImportedDatasetAnalysis';
+import { runConnectedDatabaseAiSqlGenerationTests } from './testConnectedDatabaseAiSqlGeneration';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -134,7 +135,8 @@ export const suites: TestGroup[] = [
   { name: '56. MULTI-PROVIDER AI SYSTEM & ENCRYPTION MATRIX', runner: runAiProviderSystemTests },
   { name: '57. AI INTENT CLASSIFICATION & CONVERSATIONAL ROUTING MATRIX', runner: runAiIntentRoutingTests },
   { name: '58. AI IMPORTED DATASET ASSISTANT & CLEANING FLOW REGRESSION MATRIX', runner: runAiImportedDatasetRegressionTests },
-  { name: '59. AI IMPORTED DATASET DEEP ANALYSIS MATRIX', runner: runAiImportedDatasetAnalysisTests }
+  { name: '59. AI IMPORTED DATASET DEEP ANALYSIS MATRIX', runner: runAiImportedDatasetAnalysisTests },
+  { name: '60. CONNECTED POSTGRESQL DATABASE AI SQL GENERATION & OPENROUTER MATRIX', runner: runConnectedDatabaseAiSqlGenerationTests }
 ];
 
 async function runAll() {

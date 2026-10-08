@@ -116,7 +116,7 @@ aiRoutes.post('/ai/generate-sql', async (req: Request, res: Response) => {
   const sessionId = getSessionId(req, res);
 
   try {
-    const { question, selectedTable, conversationHistory } = req.body;
+    const { question, selectedTable, conversationHistory, datasetId, sourceType } = req.body;
 
     if (!question || typeof question !== 'string' || !question.trim()) {
       ApiResponse.error(res, 400, 'INVALID_INPUT', 'Question is required.');
@@ -132,7 +132,9 @@ aiRoutes.post('/ai/generate-sql', async (req: Request, res: Response) => {
       question: question.trim(),
       sessionId,
       selectedTable,
-      conversationHistory
+      conversationHistory,
+      datasetId,
+      sourceType
     });
 
     const durationMs = Date.now() - startTime;

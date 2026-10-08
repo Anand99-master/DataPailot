@@ -31,13 +31,22 @@ export class AiProviderRegistry {
     }));
 
     // 4. OpenRouter
+    const openRouterModel = (process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b:free').trim();
     this.register(new OpenAICompatibleProvider({
       id: 'openrouter',
       name: 'OpenRouter',
       requiresApiKey: true,
-      defaultBaseUrl: 'https://openrouter.ai/api/v1',
-      defaultModel: 'anthropic/claude-3.5-sonnet',
-      knownModels: ['anthropic/claude-3.5-sonnet', 'deepseek/deepseek-chat', 'meta-llama/llama-3.3-70b-instruct', 'google/gemini-2.5-flash']
+      defaultBaseUrl: process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1',
+      defaultModel: openRouterModel,
+      knownModels: [
+        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-lightning:free',
+        'meta-llama/llama-3.3-70b-instruct:free',
+        'meta-llama/llama-3.3-70b-instruct',
+        'anthropic/claude-3.5-sonnet',
+        'deepseek/deepseek-chat',
+        'google/gemini-2.5-flash'
+      ]
     }));
 
     // 5. Groq

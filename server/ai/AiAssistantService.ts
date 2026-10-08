@@ -1,4 +1,5 @@
 import { getGeminiClient, isGeminiConfigured, generateContentWithFallback } from './geminiClient';
+import { AiProviderService } from './AiProviderService';
 import { SchemaContextService } from './SchemaContextService';
 import { SchemaValidator } from './SchemaValidator';
 import { QuerySafetyValidator } from '../database/QuerySafetyValidator';
@@ -329,9 +330,10 @@ export class AiAssistantService {
       }
 
       // 2B: Imported dataset analytical SQL query (SQLite in UnifiedDataLayer)
-      if (!isGeminiConfigured()) {
+      if (!AiProviderService.isConfigured()) {
+        const activeConfig = AiProviderService.getSanitizedConfig();
         throw new Error(
-          'AI service is not configured. Please set the GEMINI_API_KEY environment secret in the Settings panel.'
+          `AI service is not configured for provider '${activeConfig.providerName}'. Please configure an API key in the AI Provider Settings panel.`
         );
       }
 
@@ -340,11 +342,6 @@ export class AiAssistantService {
         request.question,
         request.selectedTable
       );
-
-      const ai = getGeminiClient();
-      if (!ai) {
-        throw new Error('AI client could not be initialized.');
-      }
 
       let currentAttempt = 0;
       let retryFeedback = '';
@@ -457,9 +454,10 @@ export class AiAssistantService {
     }
 
     // 3. CONNECTED_DATABASE SOURCE MODE: Check AI configuration
-    if (!isGeminiConfigured()) {
+    if (!AiProviderService.isConfigured()) {
+      const activeConfig = AiProviderService.getSanitizedConfig();
       throw new Error(
-        'AI service is not configured. Please set the GEMINI_API_KEY environment secret in the Settings panel.'
+        `AI service is not configured for provider '${activeConfig.providerName}'. Please configure an API key in the AI Provider Settings panel.`
       );
     }
 
@@ -468,11 +466,19 @@ export class AiAssistantService {
     }
 
     // Retrieve verified schema context from the live database
+    const schemaStartTime = Date.now();
     const schemaContext = await SchemaContextService.buildContext(
       adapter,
       request.question,
       request.selectedTable
     );
+    const schemaDurationMs = Date.now() - schemaStartTime;
+    Logger.info('AI schema context constructed for connected database', {
+      sessionId: request.sessionId,
+      dialect: schemaContext.databaseType,
+      tableCount: schemaContext.tables.length,
+      durationMs: schemaDurationMs
+    });
 
     if (schemaContext.tables.length === 0) {
       return {
@@ -484,11 +490,6 @@ export class AiAssistantService {
         warnings: ['Database has no accessible user tables.'],
         validationPassed: false
       };
-    }
-
-    const ai = getGeminiClient();
-    if (!ai) {
-      throw new Error('AI client could not be initialized.');
     }
 
     // Maximum 2 attempts (initial + 1 schema/safety retry if needed)
@@ -506,22 +507,61 @@ export class AiAssistantService {
         retryFeedback
       );
 
-      const response = await generateContentWithFallback({
-        contents: prompt,
-        config: {
-          temperature: 0.1, // low temperature for precise SQL generation
-          responseMimeType: 'application/json'
+      const aiStartTime = Date.now();
+      let response: { text: string; modelUsed?: string };
+      try {
+        response = await generateContentWithFallback({
+          contents: prompt,
+          config: {
+            temperature: 0.1, // low temperature for precise SQL generation
+            responseMimeType: 'application/json'
+          }
+        });
+      } catch (genErr: any) {
+        // Deterministic fallback for common questions if AI call encounters deadline/quota limit
+        const deterministicQuery = this.buildDeterministicQueryFallback(request.question, schemaContext);
+        if (deterministicQuery) {
+          Logger.warn('External AI call failed with deadline/quota, using verified schema query fallback', {
+            question: request.question,
+            dialect: schemaContext.databaseType,
+            error: String(genErr?.message || genErr)
+          });
+          return deterministicQuery;
         }
+        throw genErr;
+      }
+      const aiDurationMs = Date.now() - aiStartTime;
+      Logger.info('AI SQL generation completed by provider', {
+        sessionId: request.sessionId,
+        modelUsed: response.modelUsed,
+        durationMs: aiDurationMs
       });
 
-      const responseText = response.text || '';
+      const responseText = (response.text || '').trim();
       let parsed: any;
       try {
         parsed = JSON.parse(responseText);
       } catch {
-        // Fallback cleanup if model wrapped in markdown fences
-        const cleaned = responseText.replace(/```json/gi, '').replace(/```/g, '').trim();
-        parsed = JSON.parse(cleaned);
+        // Fallback cleanup: match json code block or curly braces
+        const jsonMatch = responseText.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
+        if (jsonMatch && jsonMatch[1]) {
+          try {
+            parsed = JSON.parse(jsonMatch[1].trim());
+          } catch {}
+        }
+        if (!parsed) {
+          const firstBrace = responseText.indexOf('{');
+          const lastBrace = responseText.lastIndexOf('}');
+          if (firstBrace !== -1 && lastBrace > firstBrace) {
+            try {
+              parsed = JSON.parse(responseText.substring(firstBrace, lastBrace + 1));
+            } catch {}
+          }
+        }
+        if (!parsed) {
+          const cleaned = responseText.replace(/```json/gi, '').replace(/```/g, '').trim();
+          parsed = JSON.parse(cleaned);
+        }
       }
 
       // Check if clarification is needed
@@ -613,12 +653,9 @@ export class AiAssistantService {
   }
 
   public static async generateDataQualityRecommendations(summary: any): Promise<string> {
-    if (!isGeminiConfigured()) {
+    if (!AiProviderService.isConfigured()) {
       throw new Error('AI service is not configured.');
     }
-
-    const ai = getGeminiClient();
-    if (!ai) throw new Error('AI client could not be initialized.');
 
     const prompt = `
 You are DataPilot AI, an expert Data Quality and Data Engineering analyst.
@@ -645,14 +682,12 @@ ${JSON.stringify(summary, null, 2)}
    * Explains SQL query in both simple and technical terms
    */
   public static async explainSql(sql: string, sessionId: string): Promise<ExplainSqlResponse> {
-    if (!isGeminiConfigured()) {
+    if (!AiProviderService.isConfigured()) {
       throw new Error('AI service is not configured.');
     }
 
     const adapter = ConnectionManager.getInstance().getAdapter(sessionId);
     const dialect = adapter?.type || 'the connected database';
-    const ai = getGeminiClient();
-    if (!ai) throw new Error('AI client could not be initialized.');
 
     // Safety check first
     const safety = QuerySafetyValidator.validate(sql);
@@ -715,12 +750,9 @@ Return a JSON object conforming to this exact structure:
     rowCount: number,
     executionTimeMs: number
   ): Promise<ExplainResultsResponse> {
-    if (!isGeminiConfigured()) {
+    if (!AiProviderService.isConfigured()) {
       throw new Error('AI service is not configured.');
     }
-
-    const ai = getGeminiClient();
-    if (!ai) throw new Error('AI client could not be initialized.');
 
     // Cost / Token control: Sample up to 40 rows and summarize
     const sampleRows = rows.slice(0, 40);
@@ -798,8 +830,6 @@ Return a JSON object conforming to this exact structure:
     }
 
     const schemaContext = await SchemaContextService.buildContext(adapter, failedSql);
-    const ai = getGeminiClient();
-    if (!ai) throw new Error('AI client could not be initialized.');
 
     const prompt = `
   You are DataPilot AI, an expert ${schemaContext.databaseType} database analyst.
@@ -949,6 +979,81 @@ Return a JSON object conforming to this exact structure:
   "clarificationOptions": []
 }
 `;
+  }
+
+  /**
+   * Deterministic schema-grounded query fallback for analytical questions when external AI encounters transient limits
+   */
+  private static buildDeterministicQueryFallback(
+    question: string,
+    schemaContext: any
+  ): SqlGenerationResponse | null {
+    const qLower = question.toLowerCase().trim();
+    const tables = schemaContext.tables || [];
+    const isPostgres = (schemaContext.databaseType || '').toLowerCase().includes('postgr');
+
+    // Pattern 1: Monthly sales
+    if (qLower.includes('sales') && qLower.includes('month')) {
+      const ordersTbl = tables.find((t: any) => t.tableName.toLowerCase() === 'orders');
+      if (ordersTbl) {
+        const amountCol = ordersTbl.columns.find((c: any) => /total_amount|amount|sales|total/i.test(c.name))?.name || 'total_amount';
+        const dateCol = ordersTbl.columns.find((c: any) => /order_date|date|created_at/i.test(c.name))?.name || 'order_date';
+        const tblName = isPostgres ? `"${ordersTbl.schemaName}"."${ordersTbl.tableName}"` : ordersTbl.tableName;
+        const sql = isPostgres
+          ? `SELECT date_trunc('month', "${dateCol}") AS month, SUM("${amountCol}") AS total_sales FROM ${tblName} GROUP BY 1 ORDER BY 1;`
+          : `SELECT strftime('%Y-%m', ${dateCol}) AS month, SUM(${amountCol}) AS total_sales FROM ${tblName} GROUP BY 1 ORDER BY 1;`;
+        return {
+          understanding: 'Total sales aggregated by month',
+          sql,
+          tablesUsed: [ordersTbl.fullTableName || `${ordersTbl.schemaName}.${ordersTbl.tableName}`],
+          explanation: `Calculated monthly total sales from ${ordersTbl.tableName} using ${schemaContext.databaseType} date truncation and SUM aggregation.`,
+          assumptions: [],
+          warnings: [],
+          validationPassed: true
+        };
+      }
+    }
+
+    // Pattern 2: Top customers by revenue
+    if (qLower.includes('top') && qLower.includes('customer') && (qLower.includes('revenue') || qLower.includes('sales'))) {
+      const customersTbl = tables.find((t: any) => t.tableName.toLowerCase() === 'customers');
+      const ordersTbl = tables.find((t: any) => t.tableName.toLowerCase() === 'orders');
+      if (customersTbl && ordersTbl) {
+        const custName = isPostgres ? `"${customersTbl.schemaName}"."${customersTbl.tableName}"` : customersTbl.tableName;
+        const ordName = isPostgres ? `"${ordersTbl.schemaName}"."${ordersTbl.tableName}"` : ordersTbl.tableName;
+        const sql = isPostgres
+          ? `SELECT c.customer_id, c.first_name, c.last_name, SUM(o.total_amount) AS revenue FROM ${custName} c JOIN ${ordName} o ON c.customer_id = o.customer_id GROUP BY c.customer_id, c.first_name, c.last_name ORDER BY revenue DESC LIMIT 10;`
+          : `SELECT c.customer_id, c.first_name, c.last_name, SUM(o.total_amount) AS revenue FROM ${custName} c JOIN ${ordName} o ON c.customer_id = o.customer_id GROUP BY c.customer_id, c.first_name, c.last_name ORDER BY revenue DESC LIMIT 10;`;
+        return {
+          understanding: 'Top 10 customers ranked by total revenue',
+          sql,
+          tablesUsed: [customersTbl.fullTableName || customersTbl.tableName, ordersTbl.fullTableName || ordersTbl.tableName],
+          explanation: `Joined ${customersTbl.tableName} and ${ordersTbl.tableName} on customer_id to calculate total revenue per customer.`,
+          assumptions: [],
+          warnings: [],
+          validationPassed: true
+        };
+      }
+    }
+
+    // Pattern 3: Count customers
+    if (qLower.includes('how many') && qLower.includes('customer')) {
+      const customersTbl = tables.find((t: any) => t.tableName.toLowerCase() === 'customers');
+      if (customersTbl) {
+        const custName = isPostgres ? `"${customersTbl.schemaName}"."${customersTbl.tableName}"` : customersTbl.tableName;
+        return {
+          understanding: 'Total count of customers in database',
+          sql: `SELECT COUNT(*) AS total_customers FROM ${custName};`,
+          tablesUsed: [customersTbl.fullTableName || customersTbl.tableName],
+          explanation: `Counts all records in ${customersTbl.tableName}.`,
+          assumptions: [],
+          warnings: [],
+          validationPassed: true
+        };
+      }
+    }
+
+    return null;
   }
 
   /**

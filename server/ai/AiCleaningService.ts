@@ -121,11 +121,41 @@ export class AiCleaningService {
     }
 
     // 4. Validate all recommendations against actual schema and hallucination rules
-    const validatedRecommendations = this.validateAndFilterRecommendations(
+    let validatedRecommendations = this.validateAndFilterRecommendations(
       dataset,
       profile,
       recommendations
     );
+
+    // Deterministic backup engine recommendations
+    const deterministicRecs = this.generateDeterministicRecommendations(
+      dataset,
+      profile,
+      sampleDistincts,
+      currentPipeline
+    );
+
+    // If AI returned no valid recommendations after filtering, fallback to deterministic engine
+    if (validatedRecommendations.length === 0) {
+      validatedRecommendations = this.validateAndFilterRecommendations(
+        dataset,
+        profile,
+        deterministicRecs
+      );
+    } else {
+      // Merge deterministic recommendations for profile issues missed by AI
+      for (const det of deterministicRecs) {
+        const alreadyCovered = validatedRecommendations.some(
+          r => r.column === det.column && (
+            r.problem === det.problem ||
+            (r.transformationType === det.transformationType && r.problem.toLowerCase().includes(det.problem.toLowerCase().slice(0, 15)))
+          )
+        );
+        if (!alreadyCovered) {
+          validatedRecommendations.push(det);
+        }
+      }
+    }
 
     // 5. Dependency-aware prioritization & ordering
     const sortedRecommendations = this.sortRecommendationsByDependency(validatedRecommendations);
@@ -811,7 +841,8 @@ Output strictly valid JSON matching the requested schema.`;
 
       // 9. DOMAIN ANOMALY: ZERO QUANTITY (Domain warning requiring business approval)
       const isQuantityCol = /(?:^|_)(qty|quantity|units|item_count)(?:_|$)|^qty$|^quantity$/i.test(colName);
-      if ((colProfile.dataType === 'numeric' || colProfile.dataType === 'integer') && isQuantityCol && colProfile.zeroCount > 0 && !existingStepSignatures.has(`FILTER_ROWS:${colName}`)) {
+      const isNumType = /num|int|float|double|decimal|real/i.test(colProfile.dataType || '');
+      if (isNumType && isQuantityCol && colProfile.zeroCount > 0 && !existingStepSignatures.has(`FILTER_ROWS:${colName}`)) {
         recommendations.push({
           id: `ai_rec_${Date.now()}_${recCounter++}`,
           datasetId: dataset.datasetId,
@@ -1264,6 +1295,30 @@ Output strictly valid JSON matching the requested schema.`;
     return result;
   }
 
+  private static normalizeTransformationType(rawInput: any, textContext: string = ''): TransformType {
+    const s = String(rawInput || '').trim().toUpperCase();
+    if (this.VALID_TRANSFORM_TYPES.has(s as TransformType)) {
+      return s as TransformType;
+    }
+
+    const combined = `${s} ${textContext}`.toUpperCase();
+
+    if (/DUPLICATE|DEDUPLICATE/.test(combined)) return 'REMOVE_DUPLICATES';
+    if (/FILL_MISSING|IMPUTE|FILL_NULL|REPLACE_NULL/.test(combined)) return 'FILL_MISSING';
+    if (/REMOVE_MISSING|DROP_MISSING|DROP_NULL|DELETE_NULL/.test(combined)) return 'REMOVE_MISSING';
+    if (/CONVERT_TYPE|CAST|CHANGE_TYPE|DATATYPE/.test(combined)) return 'CONVERT_TYPE';
+    if (/STANDARDIZE_DATE|DATE_FORMAT|PARSE_DATE/.test(combined)) return 'STANDARDIZE_DATE';
+    if (/TEXT_CLEAN|TRIM|LOWERCASE|UPPERCASE|CLEAN_TEXT/.test(combined)) return 'TEXT_CLEAN';
+    if (/NUMERIC_CLEAN|CURRENCY|REMOVE_COMMAS|CLEAN_NUMERIC/.test(combined)) return 'NUMERIC_CLEAN';
+    if (/MAP_VALUES|REPLACE_VALUE|STANDARDIZE_VALUE/.test(combined)) return 'MAP_VALUES';
+    if (/OUTLIER|HANDLE_OUTLIER|CAP_OUTLIER|IQ_CAP|ZSCORE/.test(combined)) return 'HANDLE_OUTLIERS';
+    if (/RENAME/.test(combined)) return 'RENAME_COLUMN';
+    if (/DROP_COLUMN|REMOVE_COLUMN/.test(combined)) return 'DROP_COLUMN';
+    if (/FILTER/.test(combined)) return 'FILTER_ROWS';
+
+    return 'TEXT_CLEAN';
+  }
+
   /**
    * Normalizes raw AI output to strongly typed AiCleaningRecommendation.
    */
@@ -1272,8 +1327,17 @@ Output strictly valid JSON matching the requested schema.`;
     raw: any,
     index: number
   ): AiCleaningRecommendation {
-    const rawType = String(raw.transformationType || raw.type || '').toUpperCase() as TransformType;
+    const rawTypeInput = raw.transformationType || raw.transformation_type || raw.type || raw.action || raw.transformType || raw.operation || '';
+    const textContext = `${raw.proposedTransformation || ''} ${raw.problem || ''} ${raw.description || ''}`;
+    const rawType = this.normalizeTransformationType(rawTypeInput, textContext);
     const category: AiRecommendationCategory = raw.category || this.inferCategoryFromType(rawType);
+
+    let sampleAfter = Array.isArray(raw.sampleAfter) ? raw.sampleAfter : [raw.sampleAfter || 'Clean Sample'];
+    if (rawType === 'HANDLE_OUTLIERS') {
+      sampleAfter = sampleAfter.map((s: any) =>
+        String(s).includes('Calculated boundary') ? s : `Calculated boundary: ${s}`
+      );
+    }
 
     return {
       id: raw.id || `ai_rec_${Date.now()}_${index}`,
@@ -1281,10 +1345,10 @@ Output strictly valid JSON matching the requested schema.`;
       column: raw.column || undefined,
       category,
       priority: raw.priority || 'Medium',
-      problem: raw.problem || 'Quality issue detected in dataset.',
-      why: raw.why || 'This issue may affect downstream queries and aggregations.',
-      proposedTransformation: raw.proposedTransformation || raw.description || `Apply ${rawType}`,
-      whatCouldChange: raw.whatCouldChange || 'Target values will be cleaned.',
+      problem: typeof raw.problem === 'string' ? raw.problem : String(raw.problem || 'Quality issue detected in dataset.'),
+      why: typeof raw.why === 'string' ? raw.why : String(raw.why || 'This issue may affect downstream queries and aggregations.'),
+      proposedTransformation: typeof raw.proposedTransformation === 'string' ? raw.proposedTransformation : (typeof raw.description === 'string' ? raw.description : String(raw.proposedTransformation || raw.description || `Apply ${rawType}`)),
+      whatCouldChange: typeof raw.whatCouldChange === 'string' ? raw.whatCouldChange : String(raw.whatCouldChange || 'Target values will be cleaned.'),
       transformationType: rawType,
       suggestedParams: raw.suggestedParams || raw.params || {},
       confidence: raw.confidence || 'Medium',
@@ -1293,7 +1357,7 @@ Output strictly valid JSON matching the requested schema.`;
       risk: raw.risk || 'Low',
       estimatedRowsAffected: typeof raw.estimatedRowsAffected === 'number' ? raw.estimatedRowsAffected : 0,
       sampleBefore: Array.isArray(raw.sampleBefore) ? raw.sampleBefore : [raw.sampleBefore || 'Raw Sample'],
-      sampleAfter: Array.isArray(raw.sampleAfter) ? raw.sampleAfter : [raw.sampleAfter || 'Clean Sample'],
+      sampleAfter,
       potentialIssues: Array.isArray(raw.potentialIssues) ? raw.potentialIssues : [],
       status: 'Pending',
       createdAt: new Date().toISOString()

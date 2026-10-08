@@ -117,12 +117,49 @@ export class AiProviderStore {
 
   public getRawConfig(): { providerId: string; model: string; apiKey?: string; baseUrl?: string; updatedAt?: string } {
     if (!this.currentConfig) {
+      const envProvider = (process.env.AI_PROVIDER || '').trim().toLowerCase();
+      const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
+      const geminiKey = process.env.GEMINI_API_KEY?.trim();
+      const openAiKey = process.env.OPENAI_API_KEY?.trim();
+      const groqKey = process.env.GROQ_API_KEY?.trim();
+
+      if (envProvider === 'openrouter' || (!envProvider && openRouterKey && !geminiKey)) {
+        return {
+          providerId: 'openrouter',
+          model: (process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b:free').trim(),
+          apiKey: openRouterKey,
+          baseUrl: (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').trim()
+        };
+      }
+      if (envProvider === 'openai' || (!envProvider && openAiKey && !geminiKey)) {
+        return {
+          providerId: 'openai',
+          model: (process.env.OPENAI_MODEL || 'gpt-4o-mini').trim(),
+          apiKey: openAiKey,
+          baseUrl: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').trim()
+        };
+      }
+      if (envProvider === 'groq' || (!envProvider && groqKey && !geminiKey)) {
+        return {
+          providerId: 'groq',
+          model: (process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim(),
+          apiKey: groqKey,
+          baseUrl: (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').trim()
+        };
+      }
+      if (envProvider === 'ollama') {
+        return {
+          providerId: 'ollama',
+          model: (process.env.OLLAMA_MODEL || 'llama3').trim(),
+          baseUrl: (process.env.OLLAMA_BASE_URL || 'http://localhost:11434/v1').trim()
+        };
+      }
+
       // Default to Gemini
-      const envKey = process.env.GEMINI_API_KEY?.trim();
       return {
         providerId: 'gemini',
-        model: 'gemini-3.8-flash',
-        apiKey: envKey,
+        model: (process.env.GEMINI_MODEL || 'gemini-3.8-flash').trim(),
+        apiKey: geminiKey,
         baseUrl: ''
       };
     }
@@ -132,6 +169,12 @@ export class AiProviderStore {
       apiKey = this.decrypt(this.currentConfig.encryptedApiKey);
     } else if (this.currentConfig.providerId === 'gemini') {
       apiKey = process.env.GEMINI_API_KEY?.trim();
+    } else if (this.currentConfig.providerId === 'openrouter') {
+      apiKey = process.env.OPENROUTER_API_KEY?.trim();
+    } else if (this.currentConfig.providerId === 'openai') {
+      apiKey = process.env.OPENAI_API_KEY?.trim();
+    } else if (this.currentConfig.providerId === 'groq') {
+      apiKey = process.env.GROQ_API_KEY?.trim();
     }
 
     return {
