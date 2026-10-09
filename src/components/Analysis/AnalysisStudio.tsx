@@ -26,11 +26,17 @@ import {
   TableDetailsResult,
   QueryExecutionResult
 } from '../../types/database';
+import { ImportedDataset } from '../../types/import';
 import {
   AnalysisCategory,
   GeneratedAnalysisQuery,
   AnalysisHistoryItem
 } from '../../types/analysis';
+import {
+  buildAnalysisSourceOptions,
+  resolveCurrentAnalysisSource,
+  AnalysisSourceOption
+} from '../../utils/analysisCompatibility';
 import { DatabaseApiClient } from '../../services/databaseApi';
 import { SqlPreviewModal } from './SqlPreviewModal';
 import { AnalysisHistoryDrawer } from './AnalysisHistoryDrawer';
@@ -51,6 +57,7 @@ interface AnalysisStudioProps {
   connectionType?: string;
   selectedTable: DiscoveredTable | null;
   allTables: DiscoveredTable[];
+  importedDatasets?: ImportedDataset[];
   onSelectTable: (table: DiscoveredTable) => void;
   onExecuteQuery: (sql: string, queryMeta?: GeneratedAnalysisQuery) => Promise<QueryExecutionResult>;
   onEditInEditor: (sql: string) => void;
@@ -90,6 +97,7 @@ export const AnalysisStudio: React.FC<AnalysisStudioProps> = ({
   connectionType = 'postgresql',
   selectedTable,
   allTables,
+  importedDatasets = [],
   onSelectTable,
   onExecuteQuery,
   onEditInEditor,
@@ -107,6 +115,28 @@ export const AnalysisStudio: React.FC<AnalysisStudioProps> = ({
   const [localSchema, setLocalSchema] = useState<string>('');
 
   const activeSchema = controlledSchema !== undefined ? controlledSchema : localSchema;
+
+  // Build canonical source options
+  const sourceOptions = useMemo<AnalysisSourceOption[]>(() => {
+    return buildAnalysisSourceOptions(allTables, importedDatasets, connectionType);
+  }, [allTables, importedDatasets, connectionType]);
+
+  const importedSourceOptions = useMemo(
+    () => sourceOptions.filter(s => s.sourceType === 'imported'),
+    [sourceOptions]
+  );
+
+  const databaseSourceOptions = useMemo(() => {
+    const dbOpts = sourceOptions.filter(s => s.sourceType === 'database');
+    if (!activeSchema || activeSchema === 'ALL') {
+      return dbOpts;
+    }
+    return dbOpts.filter(s => s.schemaName === activeSchema);
+  }, [sourceOptions, activeSchema]);
+
+  const currentSourceOption = useMemo<AnalysisSourceOption | null>(() => {
+    return resolveCurrentAnalysisSource(selectedTable, sourceOptions);
+  }, [selectedTable, sourceOptions]);
 
   const handleOpenAi = () => {
     if (onOpenAiAssistant) {
@@ -327,26 +357,58 @@ export const AnalysisStudio: React.FC<AnalysisStudioProps> = ({
             </div>
           )}
 
-          {/* Active Table Selector */}
+          {/* Active Data Source Selector */}
           <div className="flex items-center space-x-2 bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
-            <TableIcon className="w-3.5 h-3.5 text-indigo-400" />
+            <TableIcon className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
             <select
-              value={selectedTable ? `${selectedTable.schema}.${selectedTable.name}` : ''}
+              id="analysis-source-selector"
+              value={currentSourceOption ? currentSourceOption.id : ''}
               onChange={e => {
-                const match = allTables.find(t => `${t.schema}.${t.name}` === e.target.value);
-                if (match) onSelectTable(match);
+                const match = sourceOptions.find(s => s.id === e.target.value);
+                if (match) {
+                  onSelectTable({
+                    schema: match.schemaName,
+                    name: match.tableName,
+                    type: 'TABLE',
+                    approximateRowCount: match.approximateRowCount
+                  });
+                }
               }}
-              className="bg-transparent text-xs font-mono font-medium text-slate-200 focus:outline-none max-w-[240px] cursor-pointer"
-              aria-label="Select Table"
+              className="bg-transparent text-xs font-mono font-medium text-slate-200 focus:outline-none max-w-[280px] cursor-pointer truncate"
+              aria-label="Select Data Source"
             >
-              {schemaFilteredTables.map(t => (
-                <option key={`${t.schema}.${t.name}`} value={`${t.schema}.${t.name}`} className="bg-slate-900">
-                  {t.schema}.{t.name}
-                </option>
-              ))}
+              {/* Group 1: Imported Datasets */}
+              {importedSourceOptions.length > 0 && (
+                <optgroup label="Imported Datasets" className="bg-slate-900 text-slate-400 font-semibold">
+                  {importedSourceOptions.map(opt => (
+                    <option key={opt.id} value={opt.id} className="bg-slate-900 text-slate-200 font-sans">
+                      [Imported] {opt.displayName}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+
+              {/* Group 2: Connected Database Tables */}
+              {databaseSourceOptions.length > 0 && (
+                <optgroup label="Connected Database Tables" className="bg-slate-900 text-slate-400 font-semibold">
+                  {databaseSourceOptions.map(opt => (
+                    <option key={opt.id} value={opt.id} className="bg-slate-900 text-slate-200 font-sans">
+                      [DB] {opt.displayName}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
+
+            {/* Selected Source Type Badge */}
+            {currentSourceOption && (
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 shrink-0 hidden md:inline">
+                {currentSourceOption.sourceType === 'imported' ? 'Imported' : 'Database'} • {currentSourceOption.displayName}
+              </span>
+            )}
+
             {tableDetails && (
-              <span className="text-[10px] text-slate-500 font-mono hidden sm:inline">
+              <span className="text-[10px] text-slate-500 font-mono hidden sm:inline shrink-0">
                 ({tableDetails.columns.length} cols)
               </span>
             )}
@@ -458,6 +520,7 @@ export const AnalysisStudio: React.FC<AnalysisStudioProps> = ({
                 <JoinBuilder
                   table={tableDetails}
                   allTables={schemaFilteredTables}
+                  importedDatasets={importedDatasets}
                   onPreviewQuery={handlePreviewQuery}
                 />
               )}

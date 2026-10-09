@@ -525,3 +525,87 @@ export class AnalysisCompatibility {
     };
   }
 }
+
+export interface AnalysisSourceOption {
+  id: string;
+  sourceType: 'imported' | 'database';
+  displayName: string;
+  tableName: string;
+  schemaName?: string;
+  databaseType?: string;
+  datasetId?: string;
+  approximateRowCount?: number;
+}
+
+export function buildAnalysisSourceOptions(
+  allTables: { schema: string; name: string; type?: string; approximateRowCount?: number }[] = [],
+  importedDatasets: { datasetId: string; name: string; tableName: string; rowCount?: number }[] = [],
+  databaseType?: string
+): AnalysisSourceOption[] {
+  const importedOpts: AnalysisSourceOption[] = (importedDatasets || []).map(ds => ({
+    id: `imported:${ds.datasetId || ds.tableName}`,
+    sourceType: 'imported',
+    displayName: ds.name || ds.tableName,
+    tableName: ds.tableName,
+    schemaName: 'imported',
+    databaseType: 'sqlite',
+    datasetId: ds.datasetId,
+    approximateRowCount: ds.rowCount
+  }));
+
+  const unlistedImported: AnalysisSourceOption[] = (allTables || [])
+    .filter(t => t.schema === 'imported' && !importedOpts.some(i => i.tableName === t.name))
+    .map(t => ({
+      id: `imported:${t.name}`,
+      sourceType: 'imported' as const,
+      displayName: t.name,
+      tableName: t.name,
+      schemaName: 'imported',
+      databaseType: 'sqlite',
+      approximateRowCount: t.approximateRowCount
+    }));
+
+  const dbOpts: AnalysisSourceOption[] = (allTables || [])
+    .filter(t => {
+      // Exclude tables marked with schema 'imported'
+      if (t.schema === 'imported') return false;
+      // Exclude tables that are actually imported datasets registered in Unified Data Layer
+      if (importedDatasets && importedDatasets.some(ds => ds.tableName === t.name)) return false;
+      return true;
+    })
+    .map(t => {
+      const schema = t.schema || 'public';
+      const display = schema ? `${schema}.${t.name}` : t.name;
+      return {
+        id: `db:${schema}.${t.name}`,
+        sourceType: 'database' as const,
+        displayName: display,
+        tableName: t.name,
+        schemaName: schema,
+        databaseType: databaseType || (schema === 'main' ? 'sqlite' : 'postgresql'),
+        approximateRowCount: t.approximateRowCount
+      };
+    });
+
+  return [...importedOpts, ...unlistedImported, ...dbOpts];
+}
+
+export function resolveCurrentAnalysisSource(
+  selectedTable: { schema: string; name: string } | null,
+  options: AnalysisSourceOption[]
+): AnalysisSourceOption | null {
+  if (!options || options.length === 0) return null;
+  if (!selectedTable) return options[0];
+
+  if (selectedTable.schema === 'imported' || options.some(s => s.sourceType === 'imported' && s.tableName === selectedTable.name)) {
+    const match = options.find(s => s.sourceType === 'imported' && s.tableName === selectedTable.name);
+    if (match) return match;
+  }
+
+  const dbMatch = options.find(
+    s => s.sourceType === 'database' && s.tableName === selectedTable.name && (s.schemaName === selectedTable.schema || !selectedTable.schema)
+  );
+  if (dbMatch) return dbMatch;
+
+  return options.find(s => s.tableName === selectedTable.name) || options[0];
+}

@@ -1146,7 +1146,8 @@ SELECT table_name, table_type FROM information_schema.tables WHERE table_schema 
                           }
                         : tables[0] || null
                     }
-                    allTables={tables}
+                    allTables={allDiscoveredTables}
+                    importedDatasets={importedDatasets}
                     selectedSchema={selectedSchema}
                     onSelectSchema={setSelectedSchema}
                     schemas={schemas}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   GitMerge,
   Link2,
@@ -25,16 +25,31 @@ import { DatabaseApiClient } from '../../../services/databaseApi';
 interface JoinBuilderProps {
   table: TableDetailsResult;
   allTables: DiscoveredTable[];
+  importedDatasets?: { datasetId: string; name: string; tableName: string; rowCount?: number }[];
   onPreviewQuery: (query: GeneratedAnalysisQuery) => void;
 }
 
 export const JoinBuilder: React.FC<JoinBuilderProps> = ({
   table,
   allTables,
+  importedDatasets = [],
   onPreviewQuery
 }) => {
   // Join target table selection
   const otherTables = allTables.filter(t => !(t.schema === table.schema && t.name === table.name));
+
+  const importedOtherTables = useMemo(() => {
+    return otherTables.filter(
+      t => t.schema === 'imported' || (importedDatasets && importedDatasets.some(ds => ds.tableName === t.name))
+    );
+  }, [otherTables, importedDatasets]);
+
+  const databaseOtherTables = useMemo(() => {
+    return otherTables.filter(
+      t => t.schema !== 'imported' && !(importedDatasets && importedDatasets.some(ds => ds.tableName === t.name))
+    );
+  }, [otherTables, importedDatasets]);
+
   const [selectedJoinTableKey, setSelectedJoinTableKey] = useState<string>(
     otherTables[0] ? `${otherTables[0].schema}.${otherTables[0].name}` : ''
   );
@@ -203,11 +218,29 @@ export const JoinBuilder: React.FC<JoinBuilderProps> = ({
             onChange={e => setSelectedJoinTableKey(e.target.value)}
             className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs font-mono text-cyan-300 focus:outline-none focus:border-indigo-500"
           >
-            {otherTables.map(t => (
-              <option key={`${t.schema}.${t.name}`} value={`${t.schema}.${t.name}`}>
-                {t.schema}.{t.name} ({t.approximateRowCount !== undefined ? `${t.approximateRowCount} rows` : 'table'})
-              </option>
-            ))}
+            {importedOtherTables.length > 0 && (
+              <optgroup label="Imported Datasets" className="bg-slate-900 text-slate-400 font-semibold">
+                {importedOtherTables.map(t => {
+                  const ds = (importedDatasets || []).find(d => d.tableName === t.name);
+                  const displayName = ds?.name || t.name;
+                  return (
+                    <option key={`${t.schema}.${t.name}`} value={`${t.schema}.${t.name}`} className="bg-slate-900 text-slate-200 font-sans">
+                      [Imported] {displayName} ({t.approximateRowCount !== undefined ? `${t.approximateRowCount} rows` : 'dataset'})
+                    </option>
+                  );
+                })}
+              </optgroup>
+            )}
+
+            {databaseOtherTables.length > 0 && (
+              <optgroup label="Connected Database Tables" className="bg-slate-900 text-slate-400 font-semibold">
+                {databaseOtherTables.map(t => (
+                  <option key={`${t.schema}.${t.name}`} value={`${t.schema}.${t.name}`} className="bg-slate-900 text-slate-200 font-sans">
+                    [DB] {t.schema}.{t.name} ({t.approximateRowCount !== undefined ? `${t.approximateRowCount} rows` : 'table'})
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
       </div>
