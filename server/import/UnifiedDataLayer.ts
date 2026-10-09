@@ -13,6 +13,7 @@ import { DiscoveredTable, TableDetailsResult, TableColumnInfo, QueryResultData }
 import { QuerySafetyValidator } from '../database/QuerySafetyValidator';
 import { ImportSecurity } from './ImportSecurity';
 import { DataProfiler } from './DataProfiler';
+import { DataQualitySemanticEngine } from '../services/DataQualitySemanticEngine';
 import { PerformanceJobManager } from '../services/PerformanceJobManager';
 import { Logger } from '../utils/logger';
 
@@ -207,6 +208,17 @@ export class UnifiedDataLayer {
       params.columns,
       params.rows
     );
+
+    // Apply deterministic semantic analysis to ensure canonical semantic types
+    try {
+      DataQualitySemanticEngine.analyze(
+        profile,
+        params.columns,
+        params.rows.slice(0, 1000)
+      );
+    } catch (err) {
+      Logger.warn('Failed to pre-compute semantic types during dataset registration', { error: String(err) });
+    }
 
     const previewRows = params.rows.slice(0, ImportSecurity.MAX_PREVIEW_ROWS);
 

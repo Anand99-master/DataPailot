@@ -91,10 +91,15 @@ export class DataProfiler {
       const profile: ColumnProfile = {
         columnName: colName,
         dataType: col.dataType,
+        physicalType: col.dataType,
         nullCount: estimatedNullCount,
         nullPercentage,
+        missingPercentage: nullPercentage,
+        missingPct: nullPercentage,
         uniqueCount,
         uniquePercentage,
+        uniquePct: uniquePercentage,
+        qualityStatus: nullPercentage > 20 ? 'Critical' : nullPercentage > 5 ? 'Warning' : 'Good',
         sampleValues,
         isEstimated: isSampled,
         estimateNote: isSampled ? `Sample-based estimation (approximate metrics calculated from ${sampleSize.toLocaleString()} sample rows, ${samplePercentage}%)` : undefined

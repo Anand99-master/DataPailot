@@ -32,6 +32,95 @@ export class DataQualitySemanticEngine {
   } {
     const totalRows = profile.totalRows || rows.length;
     const sampleSize = rows.length;
+
+    // -------------------------------------------------------------
+    // 1. INFER SEMANTIC TYPES FOR ALL COLUMNS (even if 0 sample rows)
+    // -------------------------------------------------------------
+    for (const col of columns) {
+      const colName = col.name;
+      // Case-insensitive lookup in profile.columns
+      let targetKey = colName;
+      let colProfile = profile.columns[colName];
+      if (!colProfile) {
+        const lowerName = colName.toLowerCase();
+        for (const [k, p] of Object.entries(profile.columns)) {
+          if (k.toLowerCase() === lowerName) {
+            targetKey = k;
+            colProfile = p;
+            break;
+          }
+        }
+      }
+      if (!colProfile) {
+        colProfile = {
+          columnName: colName,
+          dataType: col.dataType || 'unknown',
+          physicalType: col.dataType || 'unknown',
+          nullCount: 0,
+          nullPercentage: 0,
+          uniqueCount: 0,
+          uniquePercentage: 0,
+          missingPercentage: 0,
+          missingPct: 0,
+          uniquePct: 0,
+          qualityStatus: 'Good',
+          sampleValues: []
+        };
+      }
+
+      // Case-insensitive extraction from sample rows
+      const values = rows.map(r => {
+        if (r[colName] !== undefined) return r[colName];
+        if (r[targetKey] !== undefined) return r[targetKey];
+        const lowerName = colName.toLowerCase();
+        for (const k of Object.keys(r)) {
+          if (k.toLowerCase() === lowerName) return r[k];
+        }
+        return undefined;
+      });
+      const nonNulls = values.filter(v => v !== null && v !== undefined && v !== '');
+
+      const { semanticType, confidence } = this.inferSemanticType(col, nonNulls, colProfile);
+      colProfile.columnName = colProfile.columnName || colName;
+      colProfile.physicalType = colProfile.physicalType || colProfile.dataType || col.dataType || 'unknown';
+      colProfile.dataType = colProfile.physicalType;
+      colProfile.semanticType = semanticType;
+      colProfile.semanticConfidence = confidence;
+      colProfile.missingPct = colProfile.missingPercentage ?? colProfile.nullPercentage ?? 0;
+      colProfile.uniquePct = colProfile.uniquePercentage ?? 0;
+      colProfile.qualityStatus = colProfile.qualityStatus || (colProfile.missingPct > 20 ? 'Critical' : colProfile.missingPct > 5 ? 'Warning' : 'Good');
+
+      profile.columns[targetKey] = colProfile;
+      if (targetKey !== colName) {
+        profile.columns[colName] = colProfile;
+      }
+    }
+
+    // Ensure ALL existing profile.columns have canonical attributes populated
+    for (const [key, p] of Object.entries(profile.columns)) {
+      p.columnName = p.columnName || key;
+      p.physicalType = p.physicalType || p.dataType || 'unknown';
+      p.dataType = p.physicalType;
+      p.missingPct = p.missingPct ?? p.missingPercentage ?? p.nullPercentage ?? 0;
+      p.missingPercentage = p.missingPct;
+      p.uniquePct = p.uniquePct ?? p.uniquePercentage ?? 0;
+      p.uniquePercentage = p.uniquePct;
+      p.qualityStatus = p.qualityStatus || (p.missingPct > 20 ? 'Critical' : p.missingPct > 5 ? 'Warning' : 'Good');
+      if (!p.semanticType) {
+        const dummyCol: ColumnMetadata = {
+          name: p.columnName,
+          dataType: (p.physicalType as any) || 'unknown',
+          isNullable: true,
+          nullCount: p.nullCount || 0,
+          sampleValues: p.sampleValues || []
+        };
+        const vals = rows.map(r => r[key] ?? r[p.columnName]).filter(v => v !== null && v !== undefined && v !== '');
+        const { semanticType, confidence } = this.inferSemanticType(dummyCol, vals, p);
+        p.semanticType = semanticType;
+        p.semanticConfidence = confidence;
+      }
+    }
+
     if (sampleSize === 0) {
       return {
         issues: profile.issues || [],
@@ -78,19 +167,20 @@ export class DataQualitySemanticEngine {
       }
     };
 
-    // -------------------------------------------------------------
-    // 1. INFER SEMANTIC TYPES FOR ALL COLUMNS
-    // -------------------------------------------------------------
+    // Deep checks per column
     for (const col of columns) {
       const colName = col.name;
       const colProfile = profile.columns[colName] || ({} as ColumnProfile);
-      const values = rows.map(r => r[colName]);
+      const values = rows.map(r => {
+        if (r[colName] !== undefined) return r[colName];
+        const lowerName = colName.toLowerCase();
+        for (const k of Object.keys(r)) {
+          if (k.toLowerCase() === lowerName) return r[k];
+        }
+        return undefined;
+      });
       const nonNulls = values.filter(v => v !== null && v !== undefined && v !== '');
-
-      const { semanticType, confidence } = this.inferSemanticType(col, nonNulls, colProfile);
-      colProfile.semanticType = semanticType;
-      colProfile.semanticConfidence = confidence;
-      profile.columns[colName] = colProfile;
+      const semanticType = colProfile.semanticType;
 
       // -----------------------------------------------------------
       // 2. TEXT QUALITY, PLACEHOLDERS & WHITESPACE
@@ -261,7 +351,7 @@ export class DataQualitySemanticEngine {
       // -----------------------------------------------------------
       // 6. DATE FORMAT CONSISTENCY & MIXED FORMATS
       // -----------------------------------------------------------
-      if (semanticType === 'date' || semanticType === 'timestamp' || col.dataType === 'date' || col.dataType === 'timestamp') {
+      if (semanticType === 'date' || semanticType === 'timestamp' || semanticType === 'date/timestamp' || col.dataType === 'date' || col.dataType === 'timestamp') {
         const dateReport = this.detectMixedDateFormats(colName, nonNulls, sampleSize, totalRows);
         if (dateReport.mixedFormats.length > 1) {
           dateConsistency.push(dateReport);
@@ -545,7 +635,10 @@ export class DataQualitySemanticEngine {
     }
 
     // 8. Geographic check
-    const isGeoName = /(?:^|_)(country|city|state|province|region|postal|zip|zipcode|latitude|longitude|lat|lng|address)(?:_|$)/i.test(name);
+    if (name === 'region' || (name.includes('region') && strSamples.length > 0 && new Set(strSamples).size <= 10)) {
+      return { semanticType: 'category', confidence: 0.9 };
+    }
+    const isGeoName = /(?:^|_)(country|city|state|province|postal|zip|zipcode|latitude|longitude|lat|lng|address)(?:_|$)/i.test(name);
     if (isGeoName) {
       return { semanticType: 'geographic field', confidence: 0.9 };
     }
@@ -557,11 +650,10 @@ export class DataQualitySemanticEngine {
     }
 
     // 10. Date / Timestamp check
-    if (col.dataType === 'date') return { semanticType: 'date', confidence: 0.95 };
-    if (col.dataType === 'timestamp') return { semanticType: 'timestamp', confidence: 0.95 };
+    if (col.dataType === 'date' || col.dataType === 'timestamp') return { semanticType: 'date/timestamp', confidence: 0.95 };
     const isDateName = /(?:^|_)(date|time|timestamp|created_at|updated_at|dob|registered)(?:_|$)/i.test(name);
     if (isDateName) {
-      return { semanticType: 'date', confidence: 0.85 };
+      return { semanticType: 'date/timestamp', confidence: 0.85 };
     }
 
     // 11. Category check

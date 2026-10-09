@@ -66,6 +66,19 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
     setInspectingIssue(null);
     try {
       const data = await DatabaseApiClient.getDataQualityProfile(schema, name);
+      if (data && data.columns) {
+        for (const [key, col] of Object.entries(data.columns as Record<string, any>)) {
+          col.columnName = col.columnName || key;
+          col.physicalType = col.physicalType || col.dataType || col.type || 'unknown';
+          col.dataType = col.physicalType;
+          col.semanticType = col.semanticType || col.semantic_type || col.semantic || col.inferredType || col.semanticCategory || 'unknown';
+          col.missingPct = col.missingPct ?? col.missingPercentage ?? col.nullPercentage ?? 0;
+          col.missingPercentage = col.missingPct;
+          col.uniquePct = col.uniquePct ?? col.uniquePercentage ?? 0;
+          col.uniquePercentage = col.uniquePct;
+          col.qualityStatus = col.qualityStatus || (col.missingPct > 20 ? 'Critical' : col.missingPct > 5 ? 'Warning' : 'Good');
+        }
+      }
       setProfile(data);
     } catch (err: any) {
       setError(err.message || 'Failed to load data quality profile.');
@@ -89,7 +102,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
   const handleExportCSV = () => {
     if (!profile) return;
     const rows = Object.values(profile.columns).map(c => 
-      `${c.columnName},${c.dataType},${c.semanticType || 'unknown'},${c.missingPercentage || 0}%,${c.qualityStatus || 'Good'}`
+      `${c.columnName},${c.physicalType || c.dataType},${c.semanticType || 'unknown'},${c.missingPct ?? c.missingPercentage ?? 0}%,${c.qualityStatus || 'Good'}`
     );
     const csvContent = "data:text/csv;charset=utf-8,Column,Physical Type,Semantic Type,Missing %,Status\n" + rows.join("\n");
     const encodedUri = encodeURI(csvContent);
@@ -141,10 +154,10 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
       ],
       rows: columnsArr.map(c => ({
         'Column Name': c.columnName,
-        'Physical Type': c.dataType,
+        'Physical Type': c.physicalType || c.dataType,
         'Semantic Type': c.semanticType || 'unknown',
-        'Missing %': c.missingPercentage || 0,
-        'Unique %': c.uniquePercentage || 0,
+        'Missing %': c.missingPct ?? c.missingPercentage ?? 0,
+        'Unique %': c.uniquePct ?? c.uniquePercentage ?? 0,
         'Type Consistency %': c.typeConsistencyPercentage || 100,
         'Quality Status': c.qualityStatus || 'Good'
       }))
@@ -264,7 +277,8 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
       case 'percentage': return 'bg-purple-500/10 text-purple-400 border-purple-500/20';
       case 'quantity/count': return 'bg-blue-500/10 text-blue-400 border-blue-500/20';
       case 'date':
-      case 'timestamp': return 'bg-amber-500/10 text-amber-400 border-amber-500/20';
+      case 'timestamp':
+      case 'date/timestamp': return 'bg-amber-500/10 text-amber-400 border-amber-500/20';
       case 'category': return 'bg-fuchsia-500/10 text-fuchsia-400 border-fuchsia-500/20';
       case 'URL': return 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20';
       case 'name/person': return 'bg-rose-500/10 text-rose-400 border-rose-500/20';
@@ -320,9 +334,18 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
       );
     }
 
-    const filteredColumns = Object.values(profile.columns).filter(c => 
-      c.columnName.toLowerCase().includes(searchQuery.toLowerCase())
-    );
+    const seenColNames = new Set<string>();
+    const filteredColumns = Object.values(profile.columns).filter(c => {
+      const name = (c.columnName || '').toLowerCase();
+      if (!name || seenColNames.has(name)) return false;
+      seenColNames.add(name);
+      return name.includes(searchQuery.toLowerCase());
+    });
+
+    const selectedCol = selectedColumn ? (
+      profile.columns[selectedColumn] ||
+      Object.values(profile.columns).find(c => c.columnName === selectedColumn || c.columnName.toLowerCase() === selectedColumn.toLowerCase())
+    ) : null;
 
     return (
       <div className="h-full flex flex-col">
@@ -483,52 +506,60 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/50">
-                        {filteredColumns.map(col => (
-                          <tr key={col.columnName} className={`hover:bg-slate-800/30 transition-colors ${selectedColumn === col.columnName ? 'bg-slate-800/50' : ''}`}>
-                            <td className="px-4 py-3 font-mono text-emerald-300">{col.columnName}</td>
-                            <td className="px-4 py-3 text-slate-400 font-mono text-xs">{col.dataType}</td>
-                            <td className="px-4 py-3">
-                              <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs border font-medium ${getSemanticBadgeColor(col.semanticType)}`}>
-                                {col.semanticType || 'unknown'}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3">
-                              <span className={`${(col.missingPercentage || 0) > 5 ? 'text-amber-400' : 'text-slate-400'}`}>
-                                {col.missingPercentage || 0}%
-                              </span>
-                            </td>
-                            <td className="px-4 py-3 text-slate-400">{col.uniquePercentage}%</td>
-                            <td className="px-4 py-3">
-                              <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
-                                col.qualityStatus === 'Good' ? 'bg-emerald-500/10 text-emerald-400' :
-                                col.qualityStatus === 'Warning' ? 'bg-amber-500/10 text-amber-400' :
-                                'bg-rose-500/10 text-rose-400'
-                              }`}>
-                                {col.qualityStatus || 'Good'}
-                              </span>
-                            </td>
-                            {activeTab === 'columns' && (
+                        {filteredColumns.map(col => {
+                          const physicalType = col.physicalType || col.dataType || (col as any).type || 'unknown';
+                          const semanticType = col.semanticType || (col as any).semantic_type || (col as any).semantic || (col as any).inferredType || (col as any).semanticCategory || 'unknown';
+                          const missingPct = col.missingPct ?? col.missingPercentage ?? 0;
+                          const uniquePct = col.uniquePct ?? col.uniquePercentage ?? 0;
+                          const qualityStatus = col.qualityStatus || (missingPct > 20 ? 'Critical' : missingPct > 5 ? 'Warning' : 'Good');
+
+                          return (
+                            <tr key={col.columnName} className={`hover:bg-slate-800/30 transition-colors ${selectedColumn === col.columnName ? 'bg-slate-800/50' : ''}`}>
+                              <td className="px-4 py-3 font-mono text-emerald-300">{col.columnName}</td>
+                              <td className="px-4 py-3 text-slate-400 font-mono text-xs">{physicalType}</td>
                               <td className="px-4 py-3">
-                                <button
-                                  onClick={() => setSelectedColumn(col.columnName)}
-                                  className="text-xs text-rose-400 hover:text-rose-300 flex items-center"
-                                >
-                                  Details <ChevronRight className="w-3 h-3 ml-1" />
-                                </button>
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs border font-medium ${getSemanticBadgeColor(semanticType as any)}`}>
+                                  {semanticType}
+                                </span>
                               </td>
-                            )}
-                          </tr>
-                        ))}
+                              <td className="px-4 py-3">
+                                <span className={`${missingPct > 5 ? 'text-amber-400' : 'text-slate-400'}`}>
+                                  {missingPct}%
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 text-slate-400">{uniquePct}%</td>
+                              <td className="px-4 py-3">
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
+                                  qualityStatus === 'Good' ? 'bg-emerald-500/10 text-emerald-400' :
+                                  qualityStatus === 'Warning' ? 'bg-amber-500/10 text-amber-400' :
+                                  'bg-rose-500/10 text-rose-400'
+                                }`}>
+                                  {qualityStatus}
+                                </span>
+                              </td>
+                              {activeTab === 'columns' && (
+                                <td className="px-4 py-3">
+                                  <button
+                                    onClick={() => setSelectedColumn(col.columnName)}
+                                    className="text-xs text-rose-400 hover:text-rose-300 flex items-center"
+                                  >
+                                    Details <ChevronRight className="w-3 h-3 ml-1" />
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
                 </div>
                 
                 {/* Column Detail Panel */}
-                {activeTab === 'columns' && selectedColumn && profile.columns[selectedColumn] && (
+                {activeTab === 'columns' && selectedCol && (
                   <div className="w-80 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col overflow-y-auto">
                     <div className="flex items-center justify-between mb-4">
-                      <h3 className="font-bold text-white">{selectedColumn}</h3>
+                      <h3 className="font-bold text-white">{selectedCol.columnName}</h3>
                       <button onClick={() => setSelectedColumn(null)} className="text-slate-400 hover:text-white">
                         <X className="w-4 h-4" />
                       </button>
@@ -536,35 +567,54 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                     
                     <div className="space-y-4 text-sm">
                       <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1.5">
-                        <div className="flex justify-between"><span className="text-slate-400">Physical Type</span><span className="text-slate-200 font-mono text-xs">{profile.columns[selectedColumn].dataType}</span></div>
-                        <div className="flex justify-between"><span className="text-slate-400">Semantic Type</span><span className={`px-1.5 py-0.5 rounded text-[11px] border ${getSemanticBadgeColor(profile.columns[selectedColumn].semanticType)}`}>{profile.columns[selectedColumn].semanticType || 'unknown'}</span></div>
-                        <div className="flex justify-between"><span className="text-slate-400">Quality Status</span><span className={getScoreColor(profile.columns[selectedColumn].qualityStatus === 'Good' ? 100 : profile.columns[selectedColumn].qualityStatus === 'Warning' ? 75 : 0)}>{profile.columns[selectedColumn].qualityStatus}</span></div>
-                        <div className="flex justify-between"><span className="text-slate-400">Missing %</span><span className="text-slate-200">{profile.columns[selectedColumn].missingPercentage}%</span></div>
-                        <div className="flex justify-between"><span className="text-slate-400">Unique %</span><span className="text-slate-200">{profile.columns[selectedColumn].uniquePercentage}%</span></div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Physical Type</span>
+                          <span className="text-slate-200 font-mono text-xs">{selectedCol.physicalType || selectedCol.dataType || (selectedCol as any).type || 'unknown'}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Semantic Type</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[11px] border ${getSemanticBadgeColor((selectedCol.semanticType || (selectedCol as any).semantic_type || (selectedCol as any).semantic || (selectedCol as any).inferredType || (selectedCol as any).semanticCategory) as any)}`}>
+                            {selectedCol.semanticType || (selectedCol as any).semantic_type || (selectedCol as any).semantic || (selectedCol as any).inferredType || (selectedCol as any).semanticCategory || 'unknown'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Quality Status</span>
+                          <span className={getScoreColor((selectedCol.qualityStatus || 'Good') === 'Good' ? 100 : selectedCol.qualityStatus === 'Warning' ? 75 : 0)}>
+                            {selectedCol.qualityStatus || 'Good'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Missing %</span>
+                          <span className="text-slate-200">{selectedCol.missingPct ?? selectedCol.missingPercentage ?? 0}%</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Unique %</span>
+                          <span className="text-slate-200">{selectedCol.uniquePct ?? selectedCol.uniquePercentage ?? 0}%</span>
+                        </div>
                       </div>
 
-                      {profile.columns[selectedColumn].placeholderCount ? (
+                      {selectedCol.placeholderCount ? (
                         <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
                           <h4 className="text-xs font-semibold text-amber-400 uppercase mb-1">Placeholders Detected</h4>
-                          <div className="text-xs text-slate-300">{profile.columns[selectedColumn].placeholderCount} rows ({profile.columns[selectedColumn].placeholderPercentage}%)</div>
-                          <div className="text-[11px] text-slate-500 mt-1 font-mono">{profile.columns[selectedColumn].placeholderValues?.join(', ')}</div>
+                          <div className="text-xs text-slate-300">{selectedCol.placeholderCount} rows ({selectedCol.placeholderPercentage}%)</div>
+                          <div className="text-[11px] text-slate-500 mt-1 font-mono">{selectedCol.placeholderValues?.join(', ')}</div>
                         </div>
                       ) : null}
 
-                      {['numeric', 'integer'].includes(profile.columns[selectedColumn].dataType) && (
+                      {['numeric', 'integer'].includes(selectedCol.physicalType || selectedCol.dataType) && (
                         <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
                           <h4 className="text-xs font-semibold text-slate-400 uppercase mb-2">Numeric Stats</h4>
-                          <div className="flex justify-between mb-1"><span className="text-slate-400">Min</span><span className="text-slate-200">{String(profile.columns[selectedColumn].min ?? 'N/A')}</span></div>
-                          <div className="flex justify-between mb-1"><span className="text-slate-400">Max</span><span className="text-slate-200">{String(profile.columns[selectedColumn].max ?? 'N/A')}</span></div>
-                          <div className="flex justify-between mb-1"><span className="text-slate-400">Average</span><span className="text-slate-200">{String(profile.columns[selectedColumn].average ?? 'N/A')}</span></div>
-                          <div className="flex justify-between"><span className="text-slate-400">Outliers</span><span className="text-slate-200">{profile.columns[selectedColumn].outlierCount || 0}</span></div>
+                          <div className="flex justify-between mb-1"><span className="text-slate-400">Min</span><span className="text-slate-200">{String(selectedCol.min ?? 'N/A')}</span></div>
+                          <div className="flex justify-between mb-1"><span className="text-slate-400">Max</span><span className="text-slate-200">{String(selectedCol.max ?? 'N/A')}</span></div>
+                          <div className="flex justify-between mb-1"><span className="text-slate-400">Average</span><span className="text-slate-200">{String(selectedCol.average ?? 'N/A')}</span></div>
+                          <div className="flex justify-between"><span className="text-slate-400">Outliers</span><span className="text-slate-200">{selectedCol.outlierCount || 0}</span></div>
                         </div>
                       )}
 
                       <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
                         <h4 className="text-xs font-semibold text-slate-400 uppercase mb-2">Sample Values</h4>
                         <div className="space-y-1">
-                          {profile.columns[selectedColumn].sampleValues?.slice(0, 5).map((val, i) => (
+                          {selectedCol.sampleValues?.slice(0, 5).map((val, i) => (
                             <div key={i} className="text-xs text-slate-300 truncate bg-slate-900 px-2 py-1 rounded">
                               {String(val === null ? 'NULL' : val === '' ? '"" (Empty)' : val)}
                             </div>

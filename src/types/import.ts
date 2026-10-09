@@ -60,6 +60,9 @@ export interface ColumnProfile {
   qualityStatus?: 'Good' | 'Warning' | 'Critical';
   
   // Data Quality 2.0 Semantic & Consistency Extensions
+  physicalType?: string;
+  missingPct?: number;
+  uniquePct?: number;
   semanticType?: SemanticType;
   semanticConfidence?: number;
   placeholderCount?: number;
@@ -83,11 +86,13 @@ export type SemanticType =
   | 'quantity/count'
   | 'date'
   | 'timestamp'
+  | 'date/timestamp'
   | 'category'
   | 'URL'
   | 'name/person'
   | 'geographic field'
-  | 'free text';
+  | 'free text'
+  | 'unknown';
 
 export interface HealthScoreContributor {
   category: string;
