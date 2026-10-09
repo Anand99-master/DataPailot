@@ -350,9 +350,9 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
     return (
       <div className="h-full flex flex-col">
         {/* Score Card Section */}
-        <div className="flex-shrink-0 grid grid-cols-1 md:grid-cols-4 gap-4 p-6 pb-0">
-          <div className="col-span-1 md:col-span-1 bg-slate-900 border border-slate-800 rounded-xl p-6 flex flex-col items-center justify-center">
-            <div className={`text-5xl font-bold ${getScoreColor(profile.overallQualityScore)}`}>
+        <div className="flex-shrink-0 grid grid-cols-1 md:grid-cols-4 gap-4 px-6 pt-5 pb-0">
+          <div className="col-span-1 md:col-span-1 bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col items-center justify-center shadow-xs">
+            <div className={`text-5xl font-bold tracking-tight ${getScoreColor(profile.overallQualityScore)}`}>
               {profile.overallQualityScore ?? '--'}
             </div>
             <div className="text-sm font-semibold text-slate-300 mt-2 uppercase tracking-wider">
@@ -360,47 +360,47 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
             </div>
             <div className="text-xs text-slate-500 mt-1 text-center">Semantic Health Score</div>
             {profile.isSampled ? (
-              <div className="mt-2 text-[10px] px-2 py-0.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 rounded-full font-medium text-center">
+              <div className="mt-2 text-[10px] px-2.5 py-0.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 rounded-full font-medium text-center">
                 Sampled ({profile.rowsAnalyzed?.toLocaleString()} rows, {profile.samplePercentage}%)
               </div>
             ) : (
-              <div className="mt-2 text-[10px] px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-full font-medium text-center">
+              <div className="mt-2 text-[10px] px-2.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-full font-medium text-center">
                 Exact (100% Analyzed)
               </div>
             )}
           </div>
           
-          <div className="col-span-1 md:col-span-3 grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center">
-              <div className="flex items-center space-x-2 text-slate-400 mb-2">
-                <Hash className="w-4 h-4" />
-                <span className="text-xs font-semibold uppercase">Total Rows</span>
+          <div className="col-span-1 md:col-span-3 grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center shadow-xs">
+              <div className="flex items-center space-x-2 text-slate-400 mb-1.5">
+                <Hash className="w-4 h-4 text-slate-500" />
+                <span className="text-xs font-semibold uppercase tracking-wider">Total Rows</span>
               </div>
-              <div className="text-2xl font-bold text-white">{profile.totalRows.toLocaleString()}</div>
+              <div className="text-2xl font-bold text-white tracking-tight">{profile.totalRows.toLocaleString()}</div>
             </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center">
-              <div className="flex items-center space-x-2 text-slate-400 mb-2">
-                <Table2 className="w-4 h-4" />
-                <span className="text-xs font-semibold uppercase">Columns</span>
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center shadow-xs">
+              <div className="flex items-center space-x-2 text-slate-400 mb-1.5">
+                <Table2 className="w-4 h-4 text-slate-500" />
+                <span className="text-xs font-semibold uppercase tracking-wider">Columns</span>
               </div>
-              <div className="text-2xl font-bold text-white">{profile.totalColumns.toLocaleString()}</div>
+              <div className="text-2xl font-bold text-white tracking-tight">{profile.totalColumns.toLocaleString()}</div>
             </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center">
-              <div className="flex items-center space-x-2 text-slate-400 mb-2">
-                <Copy className="w-4 h-4" />
-                <span className="text-xs font-semibold uppercase">Exact Duplicates</span>
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center shadow-xs">
+              <div className="flex items-center space-x-2 text-slate-400 mb-1.5">
+                <Copy className="w-4 h-4 text-slate-500" />
+                <span className="text-xs font-semibold uppercase tracking-wider">Exact Duplicates</span>
               </div>
-              <div className={`text-2xl font-bold ${profile.duplicateRowCount ? 'text-rose-400' : 'text-emerald-400'}`}>
+              <div className={`text-2xl font-bold tracking-tight ${profile.duplicateRowCount ? 'text-rose-400' : 'text-emerald-400'}`}>
                 {profile.duplicateRowCount?.toLocaleString() || '0'}
-                <span className="text-sm ml-1 opacity-70">({profile.duplicateRowPercentage || 0}%)</span>
+                <span className="text-xs ml-1.5 font-normal text-slate-400">({profile.duplicateRowPercentage || 0}%)</span>
               </div>
             </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center">
-              <div className="flex items-center space-x-2 text-slate-400 mb-2">
-                <AlertTriangle className="w-4 h-4" />
-                <span className="text-xs font-semibold uppercase">Critical Issues</span>
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center shadow-xs">
+              <div className="flex items-center space-x-2 text-slate-400 mb-1.5">
+                <AlertTriangle className="w-4 h-4 text-slate-500" />
+                <span className="text-xs font-semibold uppercase tracking-wider">Critical Issues</span>
               </div>
-              <div className="text-2xl font-bold text-rose-400">
+              <div className="text-2xl font-bold text-rose-400 tracking-tight">
                 {profile.issues?.filter(i => i.severity === 'Critical').length || 0}
               </div>
             </div>
@@ -409,18 +409,22 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
 
         {/* Explainable Health Score Contributors */}
         {profile.healthScoreContributors && profile.healthScoreContributors.length > 0 && (
-          <div className="px-6 mt-4">
-            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 text-xs">
+          <div className="px-6 pt-3">
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
               <div className="flex items-center space-x-2 font-semibold text-slate-300 shrink-0">
                 <Sparkles className="w-4 h-4 text-amber-400" />
                 <span>Score Breakdown:</span>
               </div>
               <div className="flex flex-wrap items-center gap-2 flex-1">
                 {profile.healthScoreContributors.map((c, idx) => (
-                  <span key={idx} className="inline-flex items-center space-x-1.5 px-2 py-1 rounded bg-slate-950 border border-slate-800 text-slate-300">
-                    <span className="text-rose-400 font-semibold">-{c.pointsLost} pts</span>
-                    <span className="text-slate-400">• {c.category}:</span>
-                    <span className="text-slate-200 truncate max-w-[220px]">{c.reason}</span>
+                  <span
+                    key={idx}
+                    className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-slate-300 shadow-xs"
+                    title={`${c.category}: ${c.reason} (-${c.pointsLost} pts)`}
+                  >
+                    <span className="text-rose-400 font-semibold shrink-0">-{c.pointsLost} pts</span>
+                    <span className="text-slate-400 shrink-0">• {c.category}:</span>
+                    <span className="text-slate-200 truncate max-w-[260px]">{c.reason}</span>
                   </span>
                 ))}
               </div>
@@ -429,7 +433,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
         )}
 
         {/* Tabs Navigation */}
-        <div className="flex-shrink-0 flex border-b border-slate-800 px-6 mt-6 overflow-x-auto">
+        <div className="flex-shrink-0 flex border-b border-slate-800 px-6 mt-4 overflow-x-auto no-scrollbar scroll-smooth space-x-1 sm:space-x-1.5">
           {[
             { id: 'overview', label: 'Overview' },
             { id: 'columns', label: 'Column Profile' },
@@ -446,13 +450,17 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as TabType)}
-              className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap flex items-center space-x-2 ${
-                activeTab === tab.id ? 'border-rose-500 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'
+              className={`px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-all whitespace-nowrap flex items-center space-x-2 shrink-0 ${
+                activeTab === tab.id
+                  ? 'border-rose-500 text-rose-400 font-semibold bg-rose-500/5'
+                  : 'border-transparent text-slate-400 hover:text-slate-200 hover:border-slate-700'
               }`}
             >
               <span>{tab.label}</span>
               {typeof tab.badge === 'number' && tab.badge > 0 && (
-                <span className="bg-rose-500/20 text-rose-400 py-0.5 px-2 rounded-full text-[10px]">
+                <span className={`py-0.5 px-2 rounded-full text-[10px] font-semibold ${
+                  activeTab === tab.id ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-slate-400'
+                }`}>
                   {tab.badge}
                 </span>
               )}
@@ -466,87 +474,125 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
           {/* OVERVIEW / COLUMN PROFILE */}
           {(activeTab === 'overview' || activeTab === 'columns') && (
             <div className="space-y-4 h-full flex flex-col">
-              <div className="flex items-center justify-between">
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
+                <div className="relative flex-1 sm:max-w-xs">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     placeholder="Search columns..."
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
-                    className="pl-9 pr-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-rose-500 w-64 transition-colors"
+                    className="w-full pl-9 pr-4 py-2 bg-slate-900/90 border border-slate-700/80 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500/30 transition-colors"
                   />
                 </div>
-                <div className="flex items-center space-x-2">
-                  <button onClick={handleExportCSV} className="flex items-center space-x-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs rounded border border-slate-700">
+                <div className="flex items-center space-x-2 shrink-0">
+                  <button onClick={handleExportCSV} className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-medium rounded-lg border border-slate-700 transition-colors">
                     <FileText className="w-3.5 h-3.5" /> <span>CSV</span>
                   </button>
-                  <button onClick={handleExportJSON} className="flex items-center space-x-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs rounded border border-slate-700">
+                  <button onClick={handleExportJSON} className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-medium rounded-lg border border-slate-700 transition-colors">
                     <FileJson className="w-3.5 h-3.5" /> <span>JSON</span>
                   </button>
-                  <button onClick={handleExportExcel} className="flex items-center space-x-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs rounded border border-slate-700">
+                  <button onClick={handleExportExcel} className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 hover:text-emerald-300 text-xs font-medium rounded-lg border border-slate-700 transition-colors">
                     <FileSpreadsheet className="w-3.5 h-3.5" /> <span>Excel</span>
                   </button>
                 </div>
               </div>
 
-              <div className="flex-1 flex space-x-6 min-h-0">
-                <div className="flex-1 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col">
-                  <div className="overflow-y-auto flex-1">
-                    <table className="w-full text-left text-sm whitespace-nowrap">
-                      <thead className="bg-slate-950/50 text-slate-400 border-b border-slate-800 sticky top-0 z-10">
+              <div className="flex-1 flex gap-5 min-h-0 overflow-hidden">
+                <div className="flex-1 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col min-w-0 shadow-xs">
+                  <div className="overflow-x-auto overflow-y-auto flex-1 scrollbar-thin">
+                    <table className="w-full min-w-[900px] text-left text-sm border-collapse table-auto">
+                      <colgroup>
+                        <col className="w-[24%] min-w-[190px]" />
+                        <col className="w-[14%] min-w-[130px]" />
+                        <col className="w-[22%] min-w-[180px]" />
+                        <col className="w-[10%] min-w-[95px]" />
+                        <col className="w-[10%] min-w-[95px]" />
+                        <col className="w-[11%] min-w-[110px]" />
+                        <col className="w-[9%] min-w-[100px]" />
+                      </colgroup>
+                      <thead className="bg-slate-950/80 text-slate-400 border-b border-slate-800 sticky top-0 z-10 backdrop-blur-xs">
                         <tr>
-                          <th className="px-4 py-3 font-semibold">Column</th>
-                          <th className="px-4 py-3 font-semibold">Physical Type</th>
-                          <th className="px-4 py-3 font-semibold">Semantic Type</th>
-                          <th className="px-4 py-3 font-semibold">Missing %</th>
-                          <th className="px-4 py-3 font-semibold">Unique %</th>
-                          <th className="px-4 py-3 font-semibold">Status</th>
-                          {activeTab === 'columns' && <th className="px-4 py-3 font-semibold">Action</th>}
+                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none">Column</th>
+                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none">Physical Type</th>
+                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none">Semantic Type</th>
+                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none text-right">Missing %</th>
+                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none text-right">Unique %</th>
+                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none text-center">Status</th>
+                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none text-right pr-5">Action</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800/50">
+                      <tbody className="divide-y divide-slate-800/60 font-normal">
                         {filteredColumns.map(col => {
                           const physicalType = col.physicalType || col.dataType || (col as any).type || 'unknown';
-                          const semanticType = col.semanticType || (col as any).semantic_type || (col as any).semantic || (col as any).inferredType || (col as any).semanticCategory || 'unknown';
+                          const rawSemanticType = col.semanticType || (col as any).semantic_type || (col as any).semantic || (col as any).inferredType || (col as any).semanticCategory || 'unknown';
+                          const semanticType = rawSemanticType;
+                          const isUnknown = !semanticType || semanticType === 'unknown';
                           const missingPct = col.missingPct ?? col.missingPercentage ?? 0;
                           const uniquePct = col.uniquePct ?? col.uniquePercentage ?? 0;
                           const qualityStatus = col.qualityStatus || (missingPct > 20 ? 'Critical' : missingPct > 5 ? 'Warning' : 'Good');
+                          const isSelected = selectedColumn === col.columnName;
 
                           return (
-                            <tr key={col.columnName} className={`hover:bg-slate-800/30 transition-colors ${selectedColumn === col.columnName ? 'bg-slate-800/50' : ''}`}>
-                              <td className="px-4 py-3 font-mono text-emerald-300">{col.columnName}</td>
-                              <td className="px-4 py-3 text-slate-400 font-mono text-xs">{physicalType}</td>
-                              <td className="px-4 py-3">
-                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs border font-medium ${getSemanticBadgeColor(semanticType as any)}`}>
-                                  {semanticType}
+                            <tr
+                              key={col.columnName}
+                              className={`hover:bg-slate-800/40 transition-colors ${isSelected ? 'bg-slate-800/60' : ''}`}
+                            >
+                              <td className="px-4 py-3.5">
+                                <div className="flex items-center space-x-1.5">
+                                  <span
+                                    className="font-mono text-emerald-300 text-xs font-medium truncate max-w-[190px] xl:max-w-[240px] block"
+                                    title={col.columnName}
+                                  >
+                                    {col.columnName}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3.5 text-slate-400 font-mono text-xs whitespace-nowrap">
+                                <span className="px-2 py-0.5 rounded bg-slate-950/60 border border-slate-800 text-slate-300">
+                                  {physicalType}
                                 </span>
                               </td>
-                              <td className="px-4 py-3">
-                                <span className={`${missingPct > 5 ? 'text-amber-400' : 'text-slate-400'}`}>
+                              <td className="px-4 py-3.5">
+                                <span
+                                  className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs border font-medium whitespace-nowrap leading-none ${getSemanticBadgeColor(semanticType as any)}`}
+                                  title={isUnknown ? "Reason: Insufficient evidence for semantic classification." : undefined}
+                                >
+                                  {isUnknown ? 'Unknown' : semanticType}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3.5 whitespace-nowrap text-right">
+                                <span className={`font-mono text-xs tabular-nums ${missingPct > 5 ? 'text-amber-400 font-medium' : 'text-slate-400'}`}>
                                   {missingPct}%
                                 </span>
                               </td>
-                              <td className="px-4 py-3 text-slate-400">{uniquePct}%</td>
-                              <td className="px-4 py-3">
-                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
-                                  qualityStatus === 'Good' ? 'bg-emerald-500/10 text-emerald-400' :
-                                  qualityStatus === 'Warning' ? 'bg-amber-500/10 text-amber-400' :
-                                  'bg-rose-500/10 text-rose-400'
+                              <td className="px-4 py-3.5 whitespace-nowrap text-right">
+                                <span className="font-mono text-xs text-slate-400 tabular-nums">
+                                  {uniquePct}%
+                                </span>
+                              </td>
+                              <td className="px-4 py-3.5 whitespace-nowrap text-center">
+                                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium leading-none ${
+                                  qualityStatus === 'Good' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
+                                  qualityStatus === 'Warning' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
+                                  'bg-rose-500/10 text-rose-400 border border-rose-500/20'
                                 }`}>
                                   {qualityStatus}
                                 </span>
                               </td>
-                              {activeTab === 'columns' && (
-                                <td className="px-4 py-3">
-                                  <button
-                                    onClick={() => setSelectedColumn(col.columnName)}
-                                    className="text-xs text-rose-400 hover:text-rose-300 flex items-center"
-                                  >
-                                    Details <ChevronRight className="w-3 h-3 ml-1" />
-                                  </button>
-                                </td>
-                              )}
+                              <td className="px-4 py-3.5 text-right pr-5 whitespace-nowrap">
+                                <button
+                                  onClick={() => setSelectedColumn(isSelected ? null : col.columnName)}
+                                  className={`inline-flex items-center px-2.5 py-1 text-xs font-medium rounded transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-rose-500 ${
+                                    isSelected
+                                      ? 'bg-rose-500 text-white shadow-xs'
+                                      : 'text-rose-400 hover:text-white bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20'
+                                  }`}
+                                >
+                                  <span>{isSelected ? 'Close' : 'Details'}</span>
+                                  <ChevronRight className={`w-3 h-3 ml-1 transition-transform ${isSelected ? 'rotate-90' : ''}`} />
+                                </button>
+                              </td>
                             </tr>
                           );
                         })}
@@ -556,66 +602,122 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                 </div>
                 
                 {/* Column Detail Panel */}
-                {activeTab === 'columns' && selectedCol && (
-                  <div className="w-80 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col overflow-y-auto">
-                    <div className="flex items-center justify-between mb-4">
-                      <h3 className="font-bold text-white">{selectedCol.columnName}</h3>
-                      <button onClick={() => setSelectedColumn(null)} className="text-slate-400 hover:text-white">
+                {selectedCol && (
+                  <div className="w-80 lg:w-96 shrink-0 bg-slate-900 border border-slate-800 rounded-xl flex flex-col min-h-0 shadow-lg overflow-hidden">
+                    <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
+                      <div className="flex items-center space-x-2 min-w-0">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Column:</span>
+                        <h3 className="font-bold text-emerald-400 font-mono text-sm truncate" title={selectedCol.columnName}>
+                          {selectedCol.columnName}
+                        </h3>
+                      </div>
+                      <button
+                        onClick={() => setSelectedColumn(null)}
+                        className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors shrink-0"
+                        title="Close details"
+                        aria-label="Close details"
+                      >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
                     
-                    <div className="space-y-4 text-sm">
-                      <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1.5">
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Physical Type</span>
-                          <span className="text-slate-200 font-mono text-xs">{selectedCol.physicalType || selectedCol.dataType || (selectedCol as any).type || 'unknown'}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Semantic Type</span>
-                          <span className={`px-1.5 py-0.5 rounded text-[11px] border ${getSemanticBadgeColor((selectedCol.semanticType || (selectedCol as any).semantic_type || (selectedCol as any).semantic || (selectedCol as any).inferredType || (selectedCol as any).semanticCategory) as any)}`}>
-                            {selectedCol.semanticType || (selectedCol as any).semantic_type || (selectedCol as any).semantic || (selectedCol as any).inferredType || (selectedCol as any).semanticCategory || 'unknown'}
+                    <div className="p-4 space-y-4 overflow-y-auto flex-1 text-sm scrollbar-thin">
+                      <div className="bg-slate-950/70 p-3.5 rounded-lg border border-slate-800 space-y-2.5">
+                        <div className="flex items-center justify-between py-1 border-b border-slate-800/50">
+                          <span className="text-xs text-slate-400 font-medium">Physical Type</span>
+                          <span className="text-slate-200 font-mono text-xs px-2 py-0.5 rounded bg-slate-900 border border-slate-800">
+                            {selectedCol.physicalType || selectedCol.dataType || (selectedCol as any).type || 'unknown'}
                           </span>
                         </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Quality Status</span>
-                          <span className={getScoreColor((selectedCol.qualityStatus || 'Good') === 'Good' ? 100 : selectedCol.qualityStatus === 'Warning' ? 75 : 0)}>
+                        {(() => {
+                          const rawSem = selectedCol.semanticType || (selectedCol as any).semantic_type || (selectedCol as any).semantic || (selectedCol as any).inferredType || (selectedCol as any).semanticCategory;
+                          const isSemUnknown = !rawSem || rawSem === 'unknown';
+                          return (
+                            <div className="flex flex-col py-1.5 border-b border-slate-800/50 space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs text-slate-400 font-medium">Semantic Type</span>
+                                <span className={`px-2 py-0.5 rounded text-xs border font-medium ${getSemanticBadgeColor(rawSem as any)}`}>
+                                  {isSemUnknown ? 'Unknown' : rawSem}
+                                </span>
+                              </div>
+                              {isSemUnknown && (
+                                <p className="text-[11px] text-slate-500 italic mt-0.5">
+                                  Reason: Insufficient evidence for semantic classification.
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })()}
+                        <div className="flex items-center justify-between py-1 border-b border-slate-800/50">
+                          <span className="text-xs text-slate-400 font-medium">Quality Status</span>
+                          <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                            (selectedCol.qualityStatus || 'Good') === 'Good' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
+                            selectedCol.qualityStatus === 'Warning' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
+                            'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                          }`}>
                             {selectedCol.qualityStatus || 'Good'}
                           </span>
                         </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Missing %</span>
-                          <span className="text-slate-200">{selectedCol.missingPct ?? selectedCol.missingPercentage ?? 0}%</span>
+                        <div className="flex items-center justify-between py-1 border-b border-slate-800/50">
+                          <span className="text-xs text-slate-400 font-medium">Missing %</span>
+                          <span className="text-xs font-mono text-slate-200 tabular-nums">
+                            {selectedCol.missingPct ?? selectedCol.missingPercentage ?? 0}%
+                          </span>
                         </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Unique %</span>
-                          <span className="text-slate-200">{selectedCol.uniquePct ?? selectedCol.uniquePercentage ?? 0}%</span>
+                        <div className="flex items-center justify-between py-1">
+                          <span className="text-xs text-slate-400 font-medium">Unique %</span>
+                          <span className="text-xs font-mono text-slate-200 tabular-nums">
+                            {selectedCol.uniquePct ?? selectedCol.uniquePercentage ?? 0}%
+                          </span>
                         </div>
                       </div>
 
                       {selectedCol.placeholderCount ? (
-                        <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
-                          <h4 className="text-xs font-semibold text-amber-400 uppercase mb-1">Placeholders Detected</h4>
-                          <div className="text-xs text-slate-300">{selectedCol.placeholderCount} rows ({selectedCol.placeholderPercentage}%)</div>
-                          <div className="text-[11px] text-slate-500 mt-1 font-mono">{selectedCol.placeholderValues?.join(', ')}</div>
+                        <div className="bg-slate-950/70 p-3.5 rounded-lg border border-slate-800">
+                          <h4 className="text-xs font-semibold text-amber-400 uppercase tracking-wider mb-1.5 flex items-center space-x-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            <span>Placeholders Detected</span>
+                          </h4>
+                          <div className="text-xs text-slate-300">
+                            {selectedCol.placeholderCount.toLocaleString()} rows ({selectedCol.placeholderPercentage}%)
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-1.5 font-mono bg-slate-900 p-2 rounded border border-slate-800 break-all">
+                            {selectedCol.placeholderValues?.join(', ')}
+                          </div>
                         </div>
                       ) : null}
 
                       {['numeric', 'integer'].includes(selectedCol.physicalType || selectedCol.dataType) && (
-                        <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
-                          <h4 className="text-xs font-semibold text-slate-400 uppercase mb-2">Numeric Stats</h4>
-                          <div className="flex justify-between mb-1"><span className="text-slate-400">Min</span><span className="text-slate-200">{String(selectedCol.min ?? 'N/A')}</span></div>
-                          <div className="flex justify-between mb-1"><span className="text-slate-400">Max</span><span className="text-slate-200">{String(selectedCol.max ?? 'N/A')}</span></div>
-                          <div className="flex justify-between mb-1"><span className="text-slate-400">Average</span><span className="text-slate-200">{String(selectedCol.average ?? 'N/A')}</span></div>
-                          <div className="flex justify-between"><span className="text-slate-400">Outliers</span><span className="text-slate-200">{selectedCol.outlierCount || 0}</span></div>
+                        <div className="bg-slate-950/70 p-3.5 rounded-lg border border-slate-800">
+                          <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Numeric Stats</h4>
+                          <div className="space-y-1.5 text-xs">
+                            <div className="flex justify-between py-0.5 border-b border-slate-900/60">
+                              <span className="text-slate-400">Min</span>
+                              <span className="text-slate-200 font-mono">{String(selectedCol.min ?? 'N/A')}</span>
+                            </div>
+                            <div className="flex justify-between py-0.5 border-b border-slate-900/60">
+                              <span className="text-slate-400">Max</span>
+                              <span className="text-slate-200 font-mono">{String(selectedCol.max ?? 'N/A')}</span>
+                            </div>
+                            <div className="flex justify-between py-0.5 border-b border-slate-900/60">
+                              <span className="text-slate-400">Average</span>
+                              <span className="text-slate-200 font-mono">{String(selectedCol.average ?? 'N/A')}</span>
+                            </div>
+                            <div className="flex justify-between py-0.5">
+                              <span className="text-slate-400">Outliers</span>
+                              <span className={`font-mono ${selectedCol.outlierCount ? 'text-amber-400' : 'text-slate-200'}`}>
+                                {selectedCol.outlierCount || 0}
+                              </span>
+                            </div>
+                          </div>
                         </div>
                       )}
 
-                      <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
-                        <h4 className="text-xs font-semibold text-slate-400 uppercase mb-2">Sample Values</h4>
-                        <div className="space-y-1">
+                      <div className="bg-slate-950/70 p-3.5 rounded-lg border border-slate-800">
+                        <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Sample Values</h4>
+                        <div className="space-y-1.5">
                           {selectedCol.sampleValues?.slice(0, 5).map((val, i) => (
-                            <div key={i} className="text-xs text-slate-300 truncate bg-slate-900 px-2 py-1 rounded">
+                            <div key={i} className="text-xs text-slate-300 font-mono truncate bg-slate-900 px-2.5 py-1.5 rounded border border-slate-800" title={String(val)}>
                               {String(val === null ? 'NULL' : val === '' ? '"" (Empty)' : val)}
                             </div>
                           ))}
