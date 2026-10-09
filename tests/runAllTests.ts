@@ -64,6 +64,7 @@ import { runAiImportedDatasetAnalysisTests } from './testAiImportedDatasetAnalys
 import { runConnectedDatabaseAiSqlGenerationTests } from './testConnectedDatabaseAiSqlGeneration';
 import { runAnalysisToolkitDataSourceSelectorTests } from './testAnalysisToolkitDataSourceSelector';
 import { runDataQualitySemanticValidationTests } from './testDataQualitySemanticBusinessValidation';
+import { runAiQualityRecommendationsUiTests } from './testAiQualityRecommendationsUi';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -140,7 +141,8 @@ export const suites: TestGroup[] = [
   { name: '59. AI IMPORTED DATASET DEEP ANALYSIS MATRIX', runner: runAiImportedDatasetAnalysisTests },
   { name: '60. CONNECTED POSTGRESQL DATABASE AI SQL GENERATION & OPENROUTER MATRIX', runner: runConnectedDatabaseAiSqlGenerationTests },
   { name: '61. ANALYSIS TOOLKIT DATA SOURCE SELECTOR & CANONICAL METADATA MATRIX', runner: runAnalysisToolkitDataSourceSelectorTests },
-  { name: '62. DATA QUALITY 2.0 SEMANTIC, CONSISTENCY & BUSINESS RULE VALIDATION MATRIX', runner: runDataQualitySemanticValidationTests }
+  { name: '62. DATA QUALITY 2.0 SEMANTIC, CONSISTENCY & BUSINESS RULE VALIDATION MATRIX', runner: runDataQualitySemanticValidationTests },
+  { name: '63. DATA QUALITY 2.0 AI RECOMMENDATIONS STRUCTURED CARDS & UX MATRIX', runner: runAiQualityRecommendationsUiTests }
 ];
 
 async function runAll() {

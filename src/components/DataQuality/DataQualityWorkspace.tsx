@@ -10,6 +10,7 @@ import { DiscoveredTable, SanitizedConnectionInfo, TableDetailsResult } from '..
 import { DataProfile, QualityIssue, ImportedDataset, SemanticType } from '../../types/import';
 import { ExcelExportService } from '../../services/excelExportService';
 import { DataQualityEmptyStateIllustration } from './DataQualityEmptyStateIllustration';
+import { AiRecommendationsPanel } from './AiRecommendationsPanel';
 
 interface DataQualityWorkspaceProps {
   selectedTable: TableDetailsResult | null;
@@ -21,7 +22,7 @@ interface DataQualityWorkspaceProps {
   onNavigateToCleaning?: () => void;
 }
 
-type TabType = 
+export type TabType = 
   | 'overview' 
   | 'columns' 
   | 'missing' 
@@ -203,7 +204,9 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
         whereClause = `WHERE ${col} IS NOT NULL`; 
       }
 
-      const sql = `SELECT * FROM ${selectedTable.schema ? `"${selectedTable.schema}".` : ''}"${selectedTable.name}" ${whereClause} LIMIT 100`;
+      const isImported = !selectedTable.schema || selectedTable.schema === 'imported' || selectedTable.schema === 'file';
+      const qualifiedTable = isImported ? `"${selectedTable.name}"` : `"${selectedTable.schema}"."${selectedTable.name}"`;
+      const sql = `SELECT * FROM ${qualifiedTable} ${whereClause} LIMIT 100`;
       
       const result = await DatabaseApiClient.executeQuery(sql, 100, undefined);
       if (result && result.rows) {
@@ -415,7 +418,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
             { id: 'consistency', label: 'Consistency' },
             { id: 'business_rules', label: 'Business Rules', badge: profile.businessRules?.length },
             { id: 'issues', label: 'Issues', badge: profile.issues?.length },
-            { id: 'ai', label: 'AI Recommendations' }
+            { id: 'ai', label: 'AI Recommendations', badge: profile.issues?.length }
           ].map(tab => (
             <button
               key={tab.id}
@@ -1122,56 +1125,86 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
             </div>
           )}
 
-          {/* AI RECOMMENDATIONS */}
+          {/* AI RECOMMENDATIONS (DATA QUALITY 2.0 STRUCTURED CARDS) */}
           {activeTab === 'ai' && (
-            <div className="max-w-3xl mx-auto mt-4">
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-lg">
-                <div className="flex items-center justify-between mb-6 border-b border-slate-800 pb-4">
-                  <div className="flex items-center space-x-3">
-                    <div className="p-2 bg-rose-500/10 rounded-lg">
-                      <Brain className="w-6 h-6 text-rose-400" />
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-bold text-white">AI Quality Recommendations</h3>
-                      <p className="text-xs text-slate-400 mt-0.5">Automated cleanup and transformation suggestions based on profiling.</p>
-                    </div>
-                  </div>
-                  <button 
-                    onClick={generateAiRecommendations}
-                    disabled={isGeneratingAi}
-                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium rounded-lg transition-colors flex items-center space-x-2 disabled:opacity-50"
-                  >
-                    {isGeneratingAi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Brain className="w-4 h-4" />}
-                    <span>{aiRecommendations ? 'Regenerate' : 'Generate Suggestions'}</span>
-                  </button>
-                </div>
+            <div className="relative h-full">
+              <AiRecommendationsPanel
+                profile={profile}
+                selectedTable={selectedTable}
+                onInspectIssue={handleInspectIssue}
+                onNavigateToCleaning={onNavigateToCleaning}
+                onSwitchTab={tab => setActiveTab(tab)}
+                aiInsightsText={aiRecommendations}
+                isGeneratingAi={isGeneratingAi}
+                onGenerateAi={generateAiRecommendations}
+              />
 
-                {isGeneratingAi ? (
-                  <div className="py-12 flex flex-col items-center justify-center space-y-4">
-                    <div className="relative">
-                      <Loader2 className="w-10 h-10 animate-spin text-rose-500" />
-                      <div className="absolute inset-0 bg-rose-500/20 blur-xl rounded-full" />
-                    </div>
-                    <p className="text-slate-400 text-sm animate-pulse">Analyzing profile metadata and identifying optimization strategies...</p>
+              {/* Inspection Drawer when inspecting rows directly from AI tab */}
+              {inspectingIssue && (
+                <div className="fixed inset-y-0 right-0 z-50 w-full max-w-xl bg-slate-900 border-l border-slate-800 shadow-2xl flex flex-col">
+                  <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/90">
+                    <h3 className="font-semibold text-white text-sm flex items-center space-x-2">
+                      <ListFilter className="w-4 h-4 text-rose-400" />
+                      <span>Inspecting Affected Rows: {inspectingIssue.column}</span>
+                    </h3>
+                    <button onClick={() => setInspectingIssue(null)} className="text-slate-400 hover:text-white p-1 hover:bg-slate-800 rounded">
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-                ) : aiRecommendations ? (
-                  <div className="prose prose-invert max-w-none text-sm text-slate-300 leading-relaxed">
-                    {aiRecommendations.split('\n').map((line, i) => (
-                      <p key={i} className="mb-2">{line.replace(/\*\*/g, '').replace(/\*/g, '•')}</p>
-                    ))}
+
+                  <div className="flex-1 overflow-auto p-4">
+                    {isLoadingSamples ? (
+                      <div className="flex flex-col items-center justify-center h-full text-slate-500 space-y-3">
+                        <Loader2 className="w-6 h-6 animate-spin text-rose-500" />
+                        <span className="text-sm">Fetching affected rows (read-only)...</span>
+                      </div>
+                    ) : sampleRows.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center h-full text-slate-500 space-y-2">
+                        <Info className="w-8 h-8 opacity-50" />
+                        <span className="text-sm text-center">No sample rows could be fetched for this issue.<br/>Query execution might be limited or empty.</span>
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-slate-800 overflow-x-auto max-w-full">
+                        <table className="w-full text-left text-xs whitespace-nowrap">
+                          <thead className="bg-slate-950/80 text-slate-400">
+                            <tr>
+                              {Object.keys(sampleRows[0] || {}).slice(0, 8).map(k => (
+                                <th key={k} className="px-3 py-2 font-semibold border-b border-slate-800">{k}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/50">
+                            {sampleRows.map((row, rIdx) => (
+                              <tr key={rIdx} className="hover:bg-slate-800/30">
+                                {Object.keys(sampleRows[0] || {}).slice(0, 8).map((k, cIdx) => (
+                                  <td key={cIdx} className={`px-3 py-2 ${k === inspectingIssue.column ? 'text-rose-300 font-medium bg-rose-500/5' : 'text-slate-300'}`}>
+                                    {String(row[k] ?? 'NULL')}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <div className="py-12 flex flex-col items-center justify-center text-center">
-                    <div className="w-16 h-16 bg-slate-800 rounded-full flex items-center justify-center mb-4">
-                      <Brain className="w-8 h-8 text-slate-500" />
-                    </div>
-                    <h4 className="text-slate-300 font-medium mb-2">Ready to Analyze</h4>
-                    <p className="text-slate-500 text-sm max-w-md">
-                      Click the button above to generate intelligent data cleaning and schema optimization recommendations based on the detected quality issues.
-                    </p>
+                  <div className="p-3 border-t border-slate-800 bg-slate-950/90 text-xs text-slate-500 text-center flex items-center justify-between px-4">
+                    <span className="flex items-center space-x-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Read-only sample view. Max 100 rows shown.</span>
+                    </span>
+                    {onNavigateToCleaning && (
+                      <button
+                        onClick={onNavigateToCleaning}
+                        className="text-indigo-400 hover:text-indigo-300 font-medium flex items-center space-x-1"
+                      >
+                        <span>Open in Data Cleaning</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    )}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
 
