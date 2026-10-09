@@ -348,83 +348,88 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
     ) : null;
 
     return (
-      <div className="h-full flex flex-col">
-        {/* Score Card Section */}
-        <div className="flex-shrink-0 grid grid-cols-1 md:grid-cols-4 gap-4 px-6 pt-5 pb-0">
-          <div className="col-span-1 md:col-span-1 bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col items-center justify-center shadow-xs">
-            <div className={`text-5xl font-bold tracking-tight ${getScoreColor(profile.overallQualityScore)}`}>
-              {profile.overallQualityScore ?? '--'}
-            </div>
-            <div className="text-sm font-semibold text-slate-300 mt-2 uppercase tracking-wider">
-              {profile.qualityScoreCategory || 'Unknown'} Quality
-            </div>
-            <div className="text-xs text-slate-500 mt-1 text-center">Semantic Health Score</div>
-            {profile.isSampled ? (
-              <div className="mt-2 text-[10px] px-2.5 py-0.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 rounded-full font-medium text-center">
-                Sampled ({profile.rowsAnalyzed?.toLocaleString()} rows, {profile.samplePercentage}%)
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {/* Score Card Section - Compact */}
+        <div className="flex-shrink-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 px-6 pt-3 pb-0">
+          <div className="col-span-2 sm:col-span-1 lg:col-span-1 bg-slate-900 border border-slate-800 rounded-lg p-2.5 flex items-center justify-between sm:flex-col sm:justify-center shadow-xs">
+            <div className="flex items-center space-x-3 sm:space-x-0 sm:flex-col sm:items-center">
+              <div className={`text-2xl sm:text-3xl font-bold tracking-tight leading-none ${getScoreColor(profile.overallQualityScore)}`}>
+                {profile.overallQualityScore ?? '--'}
               </div>
-            ) : (
-              <div className="mt-2 text-[10px] px-2.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-full font-medium text-center">
-                Exact (100% Analyzed)
+              <div className="text-xs font-semibold text-slate-300 uppercase tracking-wider sm:mt-1">
+                {profile.qualityScoreCategory || 'Unknown'} Quality
               </div>
-            )}
+            </div>
+            <div className="flex items-center space-x-2 sm:space-x-0 sm:flex-col sm:items-center">
+              <div className="text-[10px] text-slate-500 hidden sm:block">Semantic Health Score</div>
+              {profile.isSampled ? (
+                <div className="text-[10px] px-2 py-0.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 rounded-full font-medium sm:mt-0.5">
+                  Sampled ({profile.rowsAnalyzed?.toLocaleString()} rows, {profile.samplePercentage}%)
+                </div>
+              ) : (
+                <div className="text-[10px] px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-full font-medium sm:mt-0.5">
+                  Exact (100% Analyzed)
+                </div>
+              )}
+            </div>
           </div>
           
-          <div className="col-span-1 md:col-span-3 grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center shadow-xs">
-              <div className="flex items-center space-x-2 text-slate-400 mb-1.5">
-                <Hash className="w-4 h-4 text-slate-500" />
-                <span className="text-xs font-semibold uppercase tracking-wider">Total Rows</span>
-              </div>
-              <div className="text-2xl font-bold text-white tracking-tight">{profile.totalRows.toLocaleString()}</div>
+          <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5 flex flex-col justify-center shadow-xs">
+            <div className="flex items-center space-x-1.5 text-slate-400 mb-0.5">
+              <Hash className="w-3.5 h-3.5 text-slate-500" />
+              <span className="text-[11px] font-semibold uppercase tracking-wider">Total Rows</span>
             </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center shadow-xs">
-              <div className="flex items-center space-x-2 text-slate-400 mb-1.5">
-                <Table2 className="w-4 h-4 text-slate-500" />
-                <span className="text-xs font-semibold uppercase tracking-wider">Columns</span>
-              </div>
-              <div className="text-2xl font-bold text-white tracking-tight">{profile.totalColumns.toLocaleString()}</div>
+            <div className="text-lg sm:text-xl font-bold text-white tracking-tight">{profile.totalRows.toLocaleString()}</div>
+          </div>
+
+          <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5 flex flex-col justify-center shadow-xs">
+            <div className="flex items-center space-x-1.5 text-slate-400 mb-0.5">
+              <Table2 className="w-3.5 h-3.5 text-slate-500" />
+              <span className="text-[11px] font-semibold uppercase tracking-wider">Columns</span>
             </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center shadow-xs">
-              <div className="flex items-center space-x-2 text-slate-400 mb-1.5">
-                <Copy className="w-4 h-4 text-slate-500" />
-                <span className="text-xs font-semibold uppercase tracking-wider">Exact Duplicates</span>
-              </div>
-              <div className={`text-2xl font-bold tracking-tight ${profile.duplicateRowCount ? 'text-rose-400' : 'text-emerald-400'}`}>
-                {profile.duplicateRowCount?.toLocaleString() || '0'}
-                <span className="text-xs ml-1.5 font-normal text-slate-400">({profile.duplicateRowPercentage || 0}%)</span>
-              </div>
+            <div className="text-lg sm:text-xl font-bold text-white tracking-tight">{profile.totalColumns.toLocaleString()}</div>
+          </div>
+
+          <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5 flex flex-col justify-center shadow-xs">
+            <div className="flex items-center space-x-1.5 text-slate-400 mb-0.5">
+              <Copy className="w-3.5 h-3.5 text-slate-500" />
+              <span className="text-[11px] font-semibold uppercase tracking-wider">Exact Duplicates</span>
             </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center shadow-xs">
-              <div className="flex items-center space-x-2 text-slate-400 mb-1.5">
-                <AlertTriangle className="w-4 h-4 text-slate-500" />
-                <span className="text-xs font-semibold uppercase tracking-wider">Critical Issues</span>
-              </div>
-              <div className="text-2xl font-bold text-rose-400 tracking-tight">
-                {profile.issues?.filter(i => i.severity === 'Critical').length || 0}
-              </div>
+            <div className={`text-lg sm:text-xl font-bold tracking-tight ${profile.duplicateRowCount ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {profile.duplicateRowCount?.toLocaleString() || '0'}
+              <span className="text-[11px] ml-1 font-normal text-slate-400">({profile.duplicateRowPercentage || 0}%)</span>
+            </div>
+          </div>
+
+          <div className="col-span-2 sm:col-span-2 lg:col-span-1 bg-slate-900 border border-slate-800 rounded-lg p-2.5 flex flex-col justify-center shadow-xs">
+            <div className="flex items-center space-x-1.5 text-slate-400 mb-0.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-slate-500" />
+              <span className="text-[11px] font-semibold uppercase tracking-wider">Critical Issues</span>
+            </div>
+            <div className="text-lg sm:text-xl font-bold text-rose-400 tracking-tight">
+              {profile.issues?.filter(i => i.severity === 'Critical').length || 0}
             </div>
           </div>
         </div>
 
-        {/* Explainable Health Score Contributors */}
+        {/* Explainable Health Score Contributors - Compact */}
         {profile.healthScoreContributors && profile.healthScoreContributors.length > 0 && (
-          <div className="px-6 pt-3">
-            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
-              <div className="flex items-center space-x-2 font-semibold text-slate-300 shrink-0">
-                <Sparkles className="w-4 h-4 text-amber-400" />
-                <span>Score Breakdown:</span>
+          <div className="flex-shrink-0 px-6 pt-2">
+            <div className="bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-1.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs">
+              <div className="flex items-center space-x-1.5 font-semibold text-slate-300 shrink-0">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <span className="text-xs">Score Breakdown:</span>
               </div>
-              <div className="flex flex-wrap items-center gap-2 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5 flex-1">
                 {profile.healthScoreContributors.map((c, idx) => (
                   <span
                     key={idx}
-                    className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-slate-300 shadow-xs"
+                    className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-md bg-slate-950/80 border border-slate-800 text-slate-300 shadow-xs text-[11px]"
                     title={`${c.category}: ${c.reason} (-${c.pointsLost} pts)`}
                   >
                     <span className="text-rose-400 font-semibold shrink-0">-{c.pointsLost} pts</span>
                     <span className="text-slate-400 shrink-0">• {c.category}:</span>
-                    <span className="text-slate-200 truncate max-w-[260px]">{c.reason}</span>
+                    <span className="text-slate-200 truncate max-w-[220px]">{c.reason}</span>
                   </span>
                 ))}
               </div>
@@ -432,8 +437,8 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Tabs Navigation */}
-        <div className="flex-shrink-0 flex border-b border-slate-800 px-6 mt-4 overflow-x-auto no-scrollbar scroll-smooth space-x-1 sm:space-x-1.5">
+        {/* Tabs Navigation - Compact */}
+        <div className="flex-shrink-0 flex border-b border-slate-800 px-6 mt-2 overflow-x-auto no-scrollbar scroll-smooth space-x-1">
           {[
             { id: 'overview', label: 'Overview' },
             { id: 'columns', label: 'Column Profile' },
@@ -450,7 +455,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as TabType)}
-              className={`px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-all whitespace-nowrap flex items-center space-x-2 shrink-0 ${
+              className={`px-3 py-1.5 text-xs font-medium border-b-2 transition-all whitespace-nowrap flex items-center space-x-1.5 shrink-0 ${
                 activeTab === tab.id
                   ? 'border-rose-500 text-rose-400 font-semibold bg-rose-500/5'
                   : 'border-transparent text-slate-400 hover:text-slate-200 hover:border-slate-700'
@@ -458,7 +463,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
             >
               <span>{tab.label}</span>
               {typeof tab.badge === 'number' && tab.badge > 0 && (
-                <span className={`py-0.5 px-2 rounded-full text-[10px] font-semibold ${
+                <span className={`py-0.2 px-1.5 rounded-full text-[10px] font-semibold ${
                   activeTab === tab.id ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-slate-400'
                 }`}>
                   {tab.badge}
@@ -469,12 +474,12 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
         </div>
 
         {/* Tab Content Area */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className={`flex-1 min-h-0 flex flex-col ${activeTab === 'overview' || activeTab === 'columns' ? 'overflow-hidden px-6 pt-2.5 pb-3' : 'overflow-y-auto p-6'}`}>
           
           {/* OVERVIEW / COLUMN PROFILE */}
           {(activeTab === 'overview' || activeTab === 'columns') && (
-            <div className="space-y-4 h-full flex flex-col">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
+            <div className="flex-1 min-h-0 flex flex-col gap-2.5">
+              <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="relative flex-1 sm:max-w-xs">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -482,25 +487,25 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                     placeholder="Search columns..."
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
-                    className="w-full pl-9 pr-4 py-2 bg-slate-900/90 border border-slate-700/80 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500/30 transition-colors"
+                    className="w-full pl-9 pr-4 py-1.5 bg-slate-900/90 border border-slate-700/80 rounded-lg text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500/30 transition-colors"
                   />
                 </div>
                 <div className="flex items-center space-x-2 shrink-0">
-                  <button onClick={handleExportCSV} className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-medium rounded-lg border border-slate-700 transition-colors">
+                  <button onClick={handleExportCSV} className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-medium rounded-lg border border-slate-700 transition-colors">
                     <FileText className="w-3.5 h-3.5" /> <span>CSV</span>
                   </button>
-                  <button onClick={handleExportJSON} className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-medium rounded-lg border border-slate-700 transition-colors">
+                  <button onClick={handleExportJSON} className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-medium rounded-lg border border-slate-700 transition-colors">
                     <FileJson className="w-3.5 h-3.5" /> <span>JSON</span>
                   </button>
-                  <button onClick={handleExportExcel} className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 hover:text-emerald-300 text-xs font-medium rounded-lg border border-slate-700 transition-colors">
+                  <button onClick={handleExportExcel} className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 hover:text-emerald-300 text-xs font-medium rounded-lg border border-slate-700 transition-colors">
                     <FileSpreadsheet className="w-3.5 h-3.5" /> <span>Excel</span>
                   </button>
                 </div>
               </div>
 
-              <div className="flex-1 flex gap-5 min-h-0 overflow-hidden">
-                <div className="flex-1 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col min-w-0 shadow-xs">
-                  <div className="overflow-x-auto overflow-y-auto flex-1 scrollbar-thin">
+              <div className="flex-1 min-h-0 flex gap-4 overflow-hidden">
+                <div className="flex-1 min-h-0 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col shadow-xs">
+                  <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto scrollbar-thin">
                     <table className="w-full min-w-[900px] text-left text-sm border-collapse table-auto">
                       <colgroup>
                         <col className="w-[24%] min-w-[190px]" />
@@ -511,15 +516,15 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                         <col className="w-[11%] min-w-[110px]" />
                         <col className="w-[9%] min-w-[100px]" />
                       </colgroup>
-                      <thead className="bg-slate-950/80 text-slate-400 border-b border-slate-800 sticky top-0 z-10 backdrop-blur-xs">
+                      <thead className="bg-slate-950/95 text-slate-400 border-b border-slate-800 sticky top-0 z-10 backdrop-blur-xs">
                         <tr>
-                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none">Column</th>
-                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none">Physical Type</th>
-                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none">Semantic Type</th>
-                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none text-right">Missing %</th>
-                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none text-right">Unique %</th>
-                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none text-center">Status</th>
-                          <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none text-right pr-5">Action</th>
+                          <th scope="col" className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none">Column</th>
+                          <th scope="col" className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none">Physical Type</th>
+                          <th scope="col" className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none">Semantic Type</th>
+                          <th scope="col" className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none text-right">Missing %</th>
+                          <th scope="col" className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none text-right">Unique %</th>
+                          <th scope="col" className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none text-center">Status</th>
+                          <th scope="col" className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 select-none text-right pr-5">Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/60 font-normal">
@@ -538,7 +543,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                               key={col.columnName}
                               className={`hover:bg-slate-800/40 transition-colors ${isSelected ? 'bg-slate-800/60' : ''}`}
                             >
-                              <td className="px-4 py-3.5">
+                              <td className="px-4 py-2.5">
                                 <div className="flex items-center space-x-1.5">
                                   <span
                                     className="font-mono text-emerald-300 text-xs font-medium truncate max-w-[190px] xl:max-w-[240px] block"
@@ -548,12 +553,12 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                                   </span>
                                 </div>
                               </td>
-                              <td className="px-4 py-3.5 text-slate-400 font-mono text-xs whitespace-nowrap">
+                              <td className="px-4 py-2.5 text-slate-400 font-mono text-xs whitespace-nowrap">
                                 <span className="px-2 py-0.5 rounded bg-slate-950/60 border border-slate-800 text-slate-300">
                                   {physicalType}
                                 </span>
                               </td>
-                              <td className="px-4 py-3.5">
+                              <td className="px-4 py-2.5">
                                 <span
                                   className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs border font-medium whitespace-nowrap leading-none ${getSemanticBadgeColor(semanticType as any)}`}
                                   title={isUnknown ? "Reason: Insufficient evidence for semantic classification." : undefined}
@@ -561,17 +566,17 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                                   {isUnknown ? 'Unknown' : semanticType}
                                 </span>
                               </td>
-                              <td className="px-4 py-3.5 whitespace-nowrap text-right">
+                              <td className="px-4 py-2.5 whitespace-nowrap text-right">
                                 <span className={`font-mono text-xs tabular-nums ${missingPct > 5 ? 'text-amber-400 font-medium' : 'text-slate-400'}`}>
                                   {missingPct}%
                                 </span>
                               </td>
-                              <td className="px-4 py-3.5 whitespace-nowrap text-right">
+                              <td className="px-4 py-2.5 whitespace-nowrap text-right">
                                 <span className="font-mono text-xs text-slate-400 tabular-nums">
                                   {uniquePct}%
                                 </span>
                               </td>
-                              <td className="px-4 py-3.5 whitespace-nowrap text-center">
+                              <td className="px-4 py-2.5 whitespace-nowrap text-center">
                                 <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium leading-none ${
                                   qualityStatus === 'Good' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
                                   qualityStatus === 'Warning' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
@@ -580,7 +585,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                                   {qualityStatus}
                                 </span>
                               </td>
-                              <td className="px-4 py-3.5 text-right pr-5 whitespace-nowrap">
+                              <td className="px-4 py-2.5 text-right pr-5 whitespace-nowrap">
                                 <button
                                   onClick={() => setSelectedColumn(isSelected ? null : col.columnName)}
                                   className={`inline-flex items-center px-2.5 py-1 text-xs font-medium rounded transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-rose-500 ${
@@ -604,7 +609,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                 {/* Column Detail Panel */}
                 {selectedCol && (
                   <div className="w-80 lg:w-96 shrink-0 bg-slate-900 border border-slate-800 rounded-xl flex flex-col min-h-0 shadow-lg overflow-hidden">
-                    <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
+                    <div className="p-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-950/40 shrink-0">
                       <div className="flex items-center space-x-2 min-w-0">
                         <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Column:</span>
                         <h3 className="font-bold text-emerald-400 font-mono text-sm truncate" title={selectedCol.columnName}>
@@ -621,7 +626,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                       </button>
                     </div>
                     
-                    <div className="p-4 space-y-4 overflow-y-auto flex-1 text-sm scrollbar-thin">
+                    <div className="p-3.5 space-y-3 overflow-y-auto flex-1 min-h-0 text-sm scrollbar-thin">
                       <div className="bg-slate-950/70 p-3.5 rounded-lg border border-slate-800 space-y-2.5">
                         <div className="flex items-center justify-between py-1 border-b border-slate-800/50">
                           <span className="text-xs text-slate-400 font-medium">Physical Type</span>
@@ -1366,22 +1371,22 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
   };
 
   return (
-    <div className="flex h-full bg-slate-950 overflow-hidden">
-      <div className="flex-1 flex flex-col min-w-0 h-full relative">
-        {/* Header */}
-        <div className="flex-shrink-0 border-b border-slate-800 bg-slate-900 p-4">
+    <div className="flex flex-col h-full bg-slate-950 overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden">
+        {/* Header - Compact */}
+        <div className="flex-shrink-0 border-b border-slate-800 bg-slate-900 px-6 py-2.5">
           <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-3">
-              <div className="p-2 bg-emerald-500/10 rounded-lg">
-                <ShieldAlert className="w-5 h-5 text-emerald-400" />
+            <div className="flex items-center space-x-2.5 min-w-0">
+              <div className="p-1.5 bg-emerald-500/10 rounded-lg shrink-0">
+                <ShieldAlert className="w-4 h-4 text-emerald-400" />
               </div>
-              <div>
-                <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-                  <span>Data Quality</span>
-                  <span className="text-slate-600">/</span>
-                  <span className="text-emerald-400 font-mono text-base">{selectedTable?.name || 'No Source Selected'}</span>
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-bold text-white flex items-center space-x-2 truncate">
+                  <span className="shrink-0">Data Quality</span>
+                  <span className="text-slate-600 shrink-0">/</span>
+                  <span className="text-emerald-400 font-mono text-xs sm:text-sm truncate">{selectedTable?.name || 'No Source Selected'}</span>
                 </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <p className="text-[11px] text-slate-400 leading-none mt-0.5 hidden sm:block truncate">
                   Automated semantic profiling, consistency checking, and business rule validation.
                 </p>
               </div>
@@ -1390,9 +1395,9 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
               <button
                 onClick={() => loadProfile(selectedTable.schema, selectedTable.name)}
                 disabled={isLoading}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-700 transition-colors disabled:opacity-50 flex items-center space-x-2 text-xs font-medium"
+                className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-700 transition-colors disabled:opacity-50 flex items-center space-x-1.5 text-xs font-medium shrink-0 ml-3"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`} />
                 <span>Refresh Profile</span>
               </button>
             )}
@@ -1400,7 +1405,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
         </div>
         
         {/* Main Content Area */}
-        <div className="flex-1 overflow-hidden relative">
+        <div className="flex-1 min-h-0 overflow-hidden relative flex flex-col">
           {renderContent()}
         </div>
       </div>
