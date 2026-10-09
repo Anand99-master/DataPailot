@@ -202,7 +202,15 @@ export const JoinBuilder: React.FC<JoinBuilderProps> = ({
             Base Table (Primary):
           </label>
           <div className="p-2.5 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-emerald-400 font-semibold flex items-center justify-between">
-            <span>{table.schema}.{table.name}</span>
+            <span>
+              {(() => {
+                const ds = (importedDatasets || []).find(d => d.tableName === table.name);
+                if (table.schema === 'imported' || ds) {
+                  return `[Imported] ${ds?.name || table.name}`;
+                }
+                return `[DB] ${table.schema}.${table.name}`;
+              })()}
+            </span>
             <span className="text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20">
               Alias: t1
             </span>

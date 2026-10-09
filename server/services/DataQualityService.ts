@@ -2,6 +2,7 @@ import { ConnectionManager } from '../database/ConnectionManager';
 import { UnifiedDataLayer } from '../import/UnifiedDataLayer';
 import { DataProfiler } from '../import/DataProfiler';
 import { DataProfile, ColumnMetadata, QualityIssue } from '../../src/types/import';
+import { DataQualitySemanticEngine } from './DataQualitySemanticEngine';
 
 export class DataQualityService {
   public static async profile(
@@ -23,7 +24,7 @@ export class DataQualityService {
           const { columns, rows } = await this.getSample(sessionOrStoreKey, schema, table, true, sampleSize);
           const baseProfile = DataProfiler.profile(`${schema}.${table}`, table, columns, rows, sampleSize);
           baseProfile.totalRows = totalRows;
-          return this.enrichProfile(baseProfile, rows);
+          return this.enrichProfile(baseProfile, rows, columns);
         } catch {
           throw new Error(`Imported dataset '${table}' was not found in the active workspace. Please ensure the dataset is imported.`);
         }
@@ -43,7 +44,7 @@ export class DataQualityService {
       );
 
       baseProfile.totalRows = totalRows;
-      return this.enrichProfile(baseProfile, rows);
+      return this.enrichProfile(baseProfile, rows, columns);
     }
 
     const totalRows = await this.getRowCount(sessionOrStoreKey, schema, table, isImported);
@@ -59,7 +60,7 @@ export class DataQualityService {
     );
 
     baseProfile.totalRows = totalRows;
-    return this.enrichProfile(baseProfile, rows);
+    return this.enrichProfile(baseProfile, rows, columns);
   }
 
   private static async getRowCount(sessionId: string, schema: string, table: string, isImported: boolean): Promise<number> {
@@ -143,10 +144,24 @@ export class DataQualityService {
     return 'unknown';
   }
 
-  private static enrichProfile(profile: DataProfile, sampleRows: Record<string, unknown>[]): DataProfile {
+  private static enrichProfile(
+    profile: DataProfile,
+    sampleRows: Record<string, unknown>[],
+    columns?: ColumnMetadata[]
+  ): DataProfile {
     const issues: QualityIssue[] = [];
     const sampleSize = sampleRows.length;
     let totalScore = 100;
+
+    const effectiveColumns: ColumnMetadata[] = columns && columns.length > 0
+      ? columns
+      : Object.entries(profile.columns).map(([name, p]) => ({
+          name,
+          dataType: (p.dataType as any) || 'unknown',
+          isNullable: true,
+          nullCount: 0,
+          sampleValues: []
+        }));
 
     // Detect duplicate full rows
     const rowStrings = sampleRows.map(r => JSON.stringify(r));
@@ -172,6 +187,14 @@ export class DataQualityService {
     const now = new Date();
 
     for (const [colName, colProfile] of Object.entries(profile.columns)) {
+      const isPhoneCol = /(?:^|_)(phone|mobile|tel|telephone|contact_no|cell|contact_number|cellphone)(?:_|$)/i.test(colName);
+      if (isPhoneCol) {
+        // Phone numbers are contact identifiers, not numeric measures.
+        colProfile.typeConsistencyPercentage = 100;
+        colProfile.qualityStatus = 'Good';
+        continue;
+      }
+
       const values = sampleRows.map(r => r[colName]);
       
       let emptyCount = 0;
@@ -365,6 +388,17 @@ export class DataQualityService {
     const severityRank = { Critical: 1, Warning: 2, Info: 3 };
     issues.sort((a, b) => severityRank[a.severity] - severityRank[b.severity]);
     profile.issues = issues;
+
+    // Apply Semantic & Business Validation Engine
+    const semanticResult = DataQualitySemanticEngine.analyze(profile, effectiveColumns, sampleRows);
+    profile.issues = semanticResult.issues;
+    profile.overallQualityScore = semanticResult.healthScore;
+    profile.qualityScoreCategory = semanticResult.healthScoreCategory;
+    profile.healthScoreContributors = semanticResult.contributors;
+    profile.potentialDuplicateEntities = semanticResult.potentialDuplicates;
+    profile.businessRules = semanticResult.businessRules;
+    profile.categoricalInconsistencies = semanticResult.categoricalInconsistencies;
+    profile.dateConsistency = semanticResult.dateConsistency;
 
     return profile;
   }

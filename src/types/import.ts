@@ -59,9 +59,79 @@ export interface ColumnProfile {
   negativeCount?: number;
   qualityStatus?: 'Good' | 'Warning' | 'Critical';
   
+  // Data Quality 2.0 Semantic & Consistency Extensions
+  semanticType?: SemanticType;
+  semanticConfidence?: number;
+  placeholderCount?: number;
+  placeholderPercentage?: number;
+  placeholderValues?: string[];
+  categoricalVariants?: { canonical: string; variants: string[] }[];
+  detectedDateFormats?: { format: string; count: number }[];
+  numericFormatIssues?: { type: string; sample: string; count: number }[];
+  
   // Phase 15.6: Large Dataset Profiling
   isEstimated?: boolean;
   estimateNote?: string;
+}
+
+export type SemanticType =
+  | 'identifier'
+  | 'email'
+  | 'phone'
+  | 'currency/price'
+  | 'percentage'
+  | 'quantity/count'
+  | 'date'
+  | 'timestamp'
+  | 'category'
+  | 'URL'
+  | 'name/person'
+  | 'geographic field'
+  | 'free text';
+
+export interface HealthScoreContributor {
+  category: string;
+  pointsLost: number;
+  reason: string;
+}
+
+export interface PotentialDuplicateEntity {
+  column: string;
+  label: 'Duplicate identifier' | 'Potential duplicate entity' | 'Repeated contact value' | 'Review recommended';
+  duplicateGroupsCount: number;
+  affectedRowCount: number;
+  affectedPercentage: number;
+  confidence: number;
+  sampleValues: { value: string; count: number }[];
+}
+
+export interface BusinessRuleValidation {
+  ruleName: string;
+  ruleType: 'arithmetic' | 'comparison' | 'domain_range';
+  columns: string[];
+  formulaOrCondition: string;
+  affectedRowCount: number;
+  affectedPercentage: number;
+  severity: 'Critical' | 'Warning' | 'Info';
+  isInferred: boolean;
+  requiresConfirmation: boolean;
+  tolerance?: number;
+  examples: {
+    actual: Record<string, unknown>;
+    expected?: string | number;
+    difference?: number;
+  }[];
+}
+
+export interface CategoricalInconsistencyGroup {
+  column: string;
+  groups: { canonical: string; variants: string[]; totalCount: number }[];
+}
+
+export interface DateConsistencyReport {
+  column: string;
+  mixedFormats: { format: string; count: number; percentage: number }[];
+  recommendedFormat: string;
 }
 
 export interface QualityIssue {
@@ -72,6 +142,22 @@ export interface QualityIssue {
   affectedPercentage: number;
   recommendedAction: string;
   sampleValues?: unknown[];
+
+  // Data Quality 2.0 Details
+  issueType?: string;
+  category?: 'semantic' | 'consistency' | 'business_rules' | 'missing' | 'duplicates' | 'numeric' | 'dates' | 'outliers';
+  whyItMatters?: string;
+  confidence?: number;
+  isDeterministic?: boolean;
+  actualValue?: string | number;
+  expectedValue?: string | number;
+  tolerance?: number;
+  maskedSampleValues?: string[];
+  remediation?: {
+    transformType: string;
+    suggestedParams: Record<string, unknown>;
+    description: string;
+  };
 }
 
 export interface DataProfile {
@@ -95,6 +181,13 @@ export interface DataProfile {
   isSampled?: boolean;
   samplePercentage?: number;
   analysisMode?: 'Exact' | 'Sampled';
+
+  // Data Quality 2.0 Semantic & Business Validation
+  healthScoreContributors?: HealthScoreContributor[];
+  potentialDuplicateEntities?: PotentialDuplicateEntity[];
+  businessRules?: BusinessRuleValidation[];
+  categoricalInconsistencies?: CategoricalInconsistencyGroup[];
+  dateConsistency?: DateConsistencyReport[];
 }
 
 export interface DataPreview {

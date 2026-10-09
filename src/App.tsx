@@ -1232,6 +1232,7 @@ SELECT table_name, table_type FROM information_schema.tables WHERE table_schema 
                 onSelectTable={handleSelectTable}
                 activeDatasetId={activeDatasetId}
                 dataset={activeDataset}
+                onNavigateToCleaning={() => setActiveWorkspaceView('cleaning')}
               />
             ) : activeWorkspaceView === 'cleaning' ? (
               <DataCleaningWorkspace

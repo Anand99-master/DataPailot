@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { 
   ShieldAlert, AlertTriangle, Info, Loader2, Table2, Search, FileSpreadsheet, 
   RefreshCw, Hash, ShieldCheck, ShieldX, Copy, FileJson, FileText,
-  ChevronRight, Brain, X, CheckCircle2, ListFilter
+  ChevronRight, Brain, X, CheckCircle2, ListFilter, Wrench, ArrowRight,
+  Sparkles, Check, Phone, Mail, DollarSign, Percent, Calendar, Layers, CheckSquare
 } from 'lucide-react';
 import { DatabaseApiClient } from '../../services/databaseApi';
 import { DiscoveredTable, SanitizedConnectionInfo, TableDetailsResult } from '../../types/database';
-import { DataProfile, QualityIssue, ImportedDataset } from '../../types/import';
+import { DataProfile, QualityIssue, ImportedDataset, SemanticType } from '../../types/import';
 import { ExcelExportService } from '../../services/excelExportService';
 import { DataQualityEmptyStateIllustration } from './DataQualityEmptyStateIllustration';
 
@@ -17,16 +18,29 @@ interface DataQualityWorkspaceProps {
   dataset?: ImportedDataset | null;
   onSelectTable: (table: DiscoveredTable) => void;
   tables: DiscoveredTable[];
+  onNavigateToCleaning?: () => void;
 }
 
-type TabType = 'overview' | 'columns' | 'missing' | 'duplicates' | 'numeric' | 'dates' | 'issues' | 'ai';
+type TabType = 
+  | 'overview' 
+  | 'columns' 
+  | 'missing' 
+  | 'duplicates' 
+  | 'semantic' 
+  | 'numeric' 
+  | 'dates' 
+  | 'consistency' 
+  | 'business_rules' 
+  | 'issues' 
+  | 'ai';
 
 export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
   selectedTable,
   connection,
   activeDatasetId,
   dataset,
-  tables
+  tables,
+  onNavigateToCleaning
 }) => {
   const [profile, setProfile] = useState<DataProfile | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -74,9 +88,9 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
   const handleExportCSV = () => {
     if (!profile) return;
     const rows = Object.values(profile.columns).map(c => 
-      `${c.columnName},${c.dataType},${c.missingPercentage || 0}%,${c.qualityStatus || 'Good'}`
+      `${c.columnName},${c.dataType},${c.semanticType || 'unknown'},${c.missingPercentage || 0}%,${c.qualityStatus || 'Good'}`
     );
-    const csvContent = "data:text/csv;charset=utf-8,Column,Type,Missing %,Status\n" + rows.join("\n");
+    const csvContent = "data:text/csv;charset=utf-8,Column,Physical Type,Semantic Type,Missing %,Status\n" + rows.join("\n");
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
@@ -100,7 +114,6 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
   const handleExportExcel = () => {
     if (!profile) return;
     
-    // Quality Summary Sheet
     const summarySheet = {
       sheetName: 'Quality Summary',
       columns: [{ name: 'Metric' }, { name: 'Value' }],
@@ -108,25 +121,27 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
         { Metric: 'Dataset', Value: profile.datasetName },
         { Metric: 'Total Rows', Value: profile.totalRows },
         { Metric: 'Total Columns', Value: profile.totalColumns },
-        { Metric: 'Overall Score', Value: profile.overallQualityScore ?? 'N/A' },
-        { Metric: 'Category', Value: profile.qualityScoreCategory ?? 'N/A' },
+        { Metric: 'Overall Health Score', Value: profile.overallQualityScore ?? 'N/A' },
+        { Metric: 'Quality Category', Value: profile.qualityScoreCategory ?? 'N/A' },
         { Metric: 'Duplicate Rows', Value: profile.duplicateRowCount || 0 },
-        { Metric: 'Duplicate Row %', Value: profile.duplicateRowPercentage || 0 }
+        { Metric: 'Duplicate Row %', Value: profile.duplicateRowPercentage || 0 },
+        { Metric: 'Potential Duplicate Entities', Value: profile.potentialDuplicateEntities?.length || 0 },
+        { Metric: 'Business Rule Violations', Value: profile.businessRules?.length || 0 }
       ]
     };
 
     const columnsArr = Object.values(profile.columns);
 
-    // Column Profile Sheet
     const profileSheet = {
       sheetName: 'Column Profile',
       columns: [
-        { name: 'Column Name' }, { name: 'Data Type' }, { name: 'Missing %' },
-        { name: 'Unique %' }, { name: 'Type Consistency %' }, { name: 'Quality Status' }
+        { name: 'Column Name' }, { name: 'Physical Type' }, { name: 'Semantic Type' },
+        { name: 'Missing %' }, { name: 'Unique %' }, { name: 'Type Consistency %' }, { name: 'Quality Status' }
       ],
       rows: columnsArr.map(c => ({
         'Column Name': c.columnName,
-        'Data Type': c.dataType,
+        'Physical Type': c.dataType,
+        'Semantic Type': c.semanticType || 'unknown',
         'Missing %': c.missingPercentage || 0,
         'Unique %': c.uniquePercentage || 0,
         'Type Consistency %': c.typeConsistencyPercentage || 100,
@@ -134,69 +149,6 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
       }))
     };
 
-    // Missing Values Sheet
-    const missingSheet = {
-      sheetName: 'Missing Values',
-      columns: [
-        { name: 'Column Name' }, { name: 'Null Count' }, { name: 'Empty String Count' },
-        { name: 'Whitespace Count' }, { name: 'Total Missing Count' }, { name: 'Missing %' }
-      ],
-      rows: columnsArr.map(c => ({
-        'Column Name': c.columnName,
-        'Null Count': c.nullCount,
-        'Empty String Count': c.emptyStringCount || 0,
-        'Whitespace Count': c.whitespaceCount || 0,
-        'Total Missing Count': c.missingCount || 0,
-        'Missing %': c.missingPercentage || 0
-      }))
-    };
-
-    // Numeric Profile Sheet
-    const numericSheet = {
-      sheetName: 'Numeric Profile',
-      columns: [
-        { name: 'Column Name' }, { name: 'Min' }, { name: 'Max' }, { name: 'Average' },
-        { name: 'Median' }, { name: 'Zero Count' }, { name: 'Negative Count' }, { name: 'Outlier Count' }
-      ],
-      rows: columnsArr.filter(c => c.dataType === 'numeric' || c.dataType === 'integer').map(c => ({
-        'Column Name': c.columnName,
-        'Min': c.min,
-        'Max': c.max,
-        'Average': c.average,
-        'Median': c.median,
-        'Zero Count': c.zeroCount || 0,
-        'Negative Count': c.negativeCount || 0,
-        'Outlier Count': c.outlierCount || 0
-      }))
-    };
-
-    // Date Quality Sheet
-    const dateSheet = {
-      sheetName: 'Date Quality',
-      columns: [
-        { name: 'Column Name' }, { name: 'Earliest Date' }, { name: 'Latest Date' }, 
-        { name: 'Invalid Dates' }, { name: 'Future Dates' }
-      ],
-      rows: columnsArr.filter(c => c.dataType === 'date' || c.dataType === 'timestamp').map(c => ({
-        'Column Name': c.columnName,
-        'Earliest Date': c.earliestDate,
-        'Latest Date': c.latestDate,
-        'Invalid Dates': c.invalidDateCount || 0,
-        'Future Dates': c.futureDateCount || 0
-      }))
-    };
-    
-    // Duplicate Analysis Sheet
-    const duplicateSheet = {
-      sheetName: 'Duplicate Analysis',
-      columns: [{ name: 'Metric' }, { name: 'Value' }],
-      rows: [
-        { Metric: 'Duplicate Row Count', Value: profile.duplicateRowCount || 0 },
-        { Metric: 'Duplicate Row Percentage', Value: profile.duplicateRowPercentage || 0 }
-      ]
-    };
-
-    // Issues Sheet
     const issuesSheet = {
       sheetName: 'Issues',
       columns: [
@@ -215,8 +167,8 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
 
     try {
       ExcelExportService.exportMultiSheetExcel(
-        [summarySheet, profileSheet, missingSheet, numericSheet, dateSheet, duplicateSheet, issuesSheet],
-        { filename: `${profile.datasetName}_data_quality.xlsx`, sourceName: profile.datasetName }
+        [summarySheet, profileSheet, issuesSheet],
+        { filename: `${profile.datasetName}_data_quality_2.0.xlsx`, sourceName: profile.datasetName }
       );
     } catch (err) {
       console.error('Failed to export Excel:', err);
@@ -230,21 +182,24 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
     setSampleRows([]);
 
     try {
-      // Build a simple query to fetch sample rows based on the issue
       let whereClause = '';
-      const col = `"${issue.column}"`;
+      const col = issue.column.includes('×') ? null : `"${issue.column}"`;
       
-      if (issue.issue.toLowerCase().includes('missing')) {
+      if (issue.issueType === 'EMAIL_SYNTAX' && col) {
+        whereClause = `WHERE ${col} IS NOT NULL AND ${col} NOT LIKE '%@%.%'`;
+      } else if (issue.issueType === 'PHONE_LENGTH_INVALID' && col) {
+        whereClause = `WHERE ${col} IS NOT NULL AND (LENGTH(REPLACE(${col}, '-', '')) < 7 OR LENGTH(REPLACE(${col}, '-', '')) > 15)`;
+      } else if (issue.issueType === 'BUSINESS_RULE_CALCULATION') {
+        whereClause = '';
+      } else if (col && issue.issue.toLowerCase().includes('missing')) {
         whereClause = `WHERE ${col} IS NULL OR ${col} = ''`;
-      } else if (issue.issue.toLowerCase().includes('whitespace')) {
+      } else if (col && issue.issue.toLowerCase().includes('whitespace')) {
         whereClause = `WHERE ${col} LIKE ' %' OR ${col} LIKE '% '`;
-      } else if (issue.issue.toLowerCase().includes('negative')) {
+      } else if (col && issue.issue.toLowerCase().includes('negative')) {
         whereClause = `WHERE ${col} < 0`;
-      } else if (issue.issue.toLowerCase().includes('outlier')) {
-        whereClause = `WHERE ${col} IS NOT NULL`; // Fallback, would need actual bounds
-      } else if (issue.issue.toLowerCase().includes('future date')) {
+      } else if (col && issue.issue.toLowerCase().includes('future date')) {
         whereClause = `WHERE ${col} > CURRENT_DATE`;
-      } else {
+      } else if (col) {
         whereClause = `WHERE ${col} IS NOT NULL`; 
       }
 
@@ -268,7 +223,9 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
       const summary = {
         score: profile.overallQualityScore,
         rows: profile.totalRows,
-        issues: profile.issues?.map(i => `${i.severity} on ${i.column}: ${i.issue} (${i.affectedPercentage}%)`)
+        issues: profile.issues?.map(i => `${i.severity} on ${i.column}: ${i.issue} (${i.affectedPercentage}%)`),
+        businessRules: profile.businessRules?.map(b => `${b.ruleName} (${b.affectedRowCount} rows affected)`),
+        potentialDuplicates: profile.potentialDuplicateEntities?.map(p => `${p.label} on ${p.column}: ${p.duplicateGroupsCount} groups`)
       };
       
       const res = await fetch('/api/database/ai/data-quality-recommendations', {
@@ -295,12 +252,30 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
     return 'text-rose-400';
   };
 
+  const getSemanticBadgeColor = (type?: SemanticType) => {
+    switch (type) {
+      case 'email': return 'bg-sky-500/10 text-sky-400 border-sky-500/20';
+      case 'phone': return 'bg-teal-500/10 text-teal-400 border-teal-500/20';
+      case 'identifier': return 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20';
+      case 'currency/price': return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
+      case 'percentage': return 'bg-purple-500/10 text-purple-400 border-purple-500/20';
+      case 'quantity/count': return 'bg-blue-500/10 text-blue-400 border-blue-500/20';
+      case 'date':
+      case 'timestamp': return 'bg-amber-500/10 text-amber-400 border-amber-500/20';
+      case 'category': return 'bg-fuchsia-500/10 text-fuchsia-400 border-fuchsia-500/20';
+      case 'URL': return 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20';
+      case 'name/person': return 'bg-rose-500/10 text-rose-400 border-rose-500/20';
+      case 'geographic field': return 'bg-lime-500/10 text-lime-400 border-lime-500/20';
+      default: return 'bg-slate-800 text-slate-400 border-slate-700';
+    }
+  };
+
   const renderContent = () => {
     if (isLoading) {
       return (
         <div className="flex flex-col items-center justify-center h-full text-slate-400 space-y-4">
           <Loader2 className="w-8 h-8 animate-spin text-rose-500" />
-          <p>Profiling data quality (may take a moment for large datasets)...</p>
+          <p>Profiling data quality & validating semantic business rules...</p>
         </div>
       );
     }
@@ -335,7 +310,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
               No Data Source Selected
             </h2>
             <p className="text-xs sm:text-sm text-slate-400 max-w-md leading-relaxed">
-              Select a table or imported dataset from the sidebar to inspect its Data Quality profile.
+              Select a table or imported dataset from the sidebar to inspect its Data Quality profile and semantic business rules.
             </p>
           </div>
         </div>
@@ -357,7 +332,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
             <div className="text-sm font-semibold text-slate-300 mt-2 uppercase tracking-wider">
               {profile.qualityScoreCategory || 'Unknown'} Quality
             </div>
-            <div className="text-xs text-slate-500 mt-1 text-center">Overall Health Score</div>
+            <div className="text-xs text-slate-500 mt-1 text-center">Semantic Health Score</div>
             {profile.isSampled ? (
               <div className="mt-2 text-[10px] px-2 py-0.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 rounded-full font-medium text-center">
                 Sampled ({profile.rowsAnalyzed?.toLocaleString()} rows, {profile.samplePercentage}%)
@@ -387,7 +362,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
             <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-center">
               <div className="flex items-center space-x-2 text-slate-400 mb-2">
                 <Copy className="w-4 h-4" />
-                <span className="text-xs font-semibold uppercase">Duplicated Rows</span>
+                <span className="text-xs font-semibold uppercase">Exact Duplicates</span>
               </div>
               <div className={`text-2xl font-bold ${profile.duplicateRowCount ? 'text-rose-400' : 'text-emerald-400'}`}>
                 {profile.duplicateRowCount?.toLocaleString() || '0'}
@@ -406,15 +381,39 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
           </div>
         </div>
 
+        {/* Explainable Health Score Contributors */}
+        {profile.healthScoreContributors && profile.healthScoreContributors.length > 0 && (
+          <div className="px-6 mt-4">
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 text-xs">
+              <div className="flex items-center space-x-2 font-semibold text-slate-300 shrink-0">
+                <Sparkles className="w-4 h-4 text-amber-400" />
+                <span>Score Breakdown:</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 flex-1">
+                {profile.healthScoreContributors.map((c, idx) => (
+                  <span key={idx} className="inline-flex items-center space-x-1.5 px-2 py-1 rounded bg-slate-950 border border-slate-800 text-slate-300">
+                    <span className="text-rose-400 font-semibold">-{c.pointsLost} pts</span>
+                    <span className="text-slate-400">• {c.category}:</span>
+                    <span className="text-slate-200 truncate max-w-[220px]">{c.reason}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Tabs Navigation */}
         <div className="flex-shrink-0 flex border-b border-slate-800 px-6 mt-6 overflow-x-auto">
           {[
             { id: 'overview', label: 'Overview' },
             { id: 'columns', label: 'Column Profile' },
             { id: 'missing', label: 'Missing Values' },
-            { id: 'duplicates', label: 'Duplicates' },
+            { id: 'duplicates', label: 'Duplicates', badge: (profile.duplicateRowCount || 0) + (profile.potentialDuplicateEntities?.length || 0) },
+            { id: 'semantic', label: 'Semantic Validation' },
             { id: 'numeric', label: 'Numeric Quality' },
             { id: 'dates', label: 'Date Quality' },
+            { id: 'consistency', label: 'Consistency' },
+            { id: 'business_rules', label: 'Business Rules', badge: profile.businessRules?.length },
             { id: 'issues', label: 'Issues', badge: profile.issues?.length },
             { id: 'ai', label: 'AI Recommendations' }
           ].map(tab => (
@@ -426,7 +425,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
               }`}
             >
               <span>{tab.label}</span>
-              {tab.badge && tab.badge > 0 && (
+              {typeof tab.badge === 'number' && tab.badge > 0 && (
                 <span className="bg-rose-500/20 text-rose-400 py-0.5 px-2 rounded-full text-[10px]">
                   {tab.badge}
                 </span>
@@ -472,7 +471,8 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                       <thead className="bg-slate-950/50 text-slate-400 border-b border-slate-800 sticky top-0 z-10">
                         <tr>
                           <th className="px-4 py-3 font-semibold">Column</th>
-                          <th className="px-4 py-3 font-semibold">Type</th>
+                          <th className="px-4 py-3 font-semibold">Physical Type</th>
+                          <th className="px-4 py-3 font-semibold">Semantic Type</th>
                           <th className="px-4 py-3 font-semibold">Missing %</th>
                           <th className="px-4 py-3 font-semibold">Unique %</th>
                           <th className="px-4 py-3 font-semibold">Status</th>
@@ -483,7 +483,12 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                         {filteredColumns.map(col => (
                           <tr key={col.columnName} className={`hover:bg-slate-800/30 transition-colors ${selectedColumn === col.columnName ? 'bg-slate-800/50' : ''}`}>
                             <td className="px-4 py-3 font-mono text-emerald-300">{col.columnName}</td>
-                            <td className="px-4 py-3 text-slate-300">{col.dataType}</td>
+                            <td className="px-4 py-3 text-slate-400 font-mono text-xs">{col.dataType}</td>
+                            <td className="px-4 py-3">
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs border font-medium ${getSemanticBadgeColor(col.semanticType)}`}>
+                                {col.semanticType || 'unknown'}
+                              </span>
+                            </td>
                             <td className="px-4 py-3">
                               <span className={`${(col.missingPercentage || 0) > 5 ? 'text-amber-400' : 'text-slate-400'}`}>
                                 {col.missingPercentage || 0}%
@@ -527,12 +532,21 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                     </div>
                     
                     <div className="space-y-4 text-sm">
-                      <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
-                        <div className="flex justify-between mb-1"><span className="text-slate-400">Data Type</span><span className="text-slate-200">{profile.columns[selectedColumn].dataType}</span></div>
-                        <div className="flex justify-between mb-1"><span className="text-slate-400">Quality Status</span><span className={getScoreColor(profile.columns[selectedColumn].qualityStatus === 'Good' ? 100 : profile.columns[selectedColumn].qualityStatus === 'Warning' ? 75 : 0)}>{profile.columns[selectedColumn].qualityStatus}</span></div>
-                        <div className="flex justify-between mb-1"><span className="text-slate-400">Missing %</span><span className="text-slate-200">{profile.columns[selectedColumn].missingPercentage}%</span></div>
+                      <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1.5">
+                        <div className="flex justify-between"><span className="text-slate-400">Physical Type</span><span className="text-slate-200 font-mono text-xs">{profile.columns[selectedColumn].dataType}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-400">Semantic Type</span><span className={`px-1.5 py-0.5 rounded text-[11px] border ${getSemanticBadgeColor(profile.columns[selectedColumn].semanticType)}`}>{profile.columns[selectedColumn].semanticType || 'unknown'}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-400">Quality Status</span><span className={getScoreColor(profile.columns[selectedColumn].qualityStatus === 'Good' ? 100 : profile.columns[selectedColumn].qualityStatus === 'Warning' ? 75 : 0)}>{profile.columns[selectedColumn].qualityStatus}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-400">Missing %</span><span className="text-slate-200">{profile.columns[selectedColumn].missingPercentage}%</span></div>
                         <div className="flex justify-between"><span className="text-slate-400">Unique %</span><span className="text-slate-200">{profile.columns[selectedColumn].uniquePercentage}%</span></div>
                       </div>
+
+                      {profile.columns[selectedColumn].placeholderCount ? (
+                        <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
+                          <h4 className="text-xs font-semibold text-amber-400 uppercase mb-1">Placeholders Detected</h4>
+                          <div className="text-xs text-slate-300">{profile.columns[selectedColumn].placeholderCount} rows ({profile.columns[selectedColumn].placeholderPercentage}%)</div>
+                          <div className="text-[11px] text-slate-500 mt-1 font-mono">{profile.columns[selectedColumn].placeholderValues?.join(', ')}</div>
+                        </div>
+                      ) : null}
 
                       {['numeric', 'integer'].includes(profile.columns[selectedColumn].dataType) && (
                         <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
@@ -573,6 +587,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                     <th className="px-4 py-3 font-semibold">Null Count</th>
                     <th className="px-4 py-3 font-semibold">Empty String</th>
                     <th className="px-4 py-3 font-semibold">Whitespace</th>
+                    <th className="px-4 py-3 font-semibold">Placeholders</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/50">
@@ -594,6 +609,9 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                       <td className="px-4 py-3 text-slate-400">{col.nullCount}</td>
                       <td className="px-4 py-3 text-slate-400">{col.emptyStringCount || 0}</td>
                       <td className="px-4 py-3 text-slate-400">{col.whitespaceCount || 0}</td>
+                      <td className="px-4 py-3 text-amber-400 text-xs">
+                        {col.placeholderCount ? `${col.placeholderCount} (${col.placeholderValues?.slice(0, 2).join(', ')})` : '0'}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -604,58 +622,147 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
           {/* DUPLICATES */}
           {activeTab === 'duplicates' && (
             <div className="space-y-6">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 flex flex-col justify-center">
                   <div className="flex items-center space-x-2 text-slate-400 mb-2">
-                    <Copy className="w-5 h-5" />
-                    <span className="font-semibold uppercase">Total Duplicate Rows</span>
+                    <Copy className="w-5 h-5 text-indigo-400" />
+                    <span className="font-semibold uppercase text-xs">Exact Full-Row Duplicates</span>
                   </div>
                   <div className={`text-4xl font-bold ${profile.duplicateRowCount ? 'text-rose-400' : 'text-emerald-400'}`}>
                     {profile.duplicateRowCount?.toLocaleString() || '0'}
+                    <span className="text-sm font-normal text-slate-400 ml-2">({profile.duplicateRowPercentage || 0}%)</span>
                   </div>
-                  <div className="text-sm text-slate-500 mt-2">
-                    Rows that are exact copies of another row across all columns.
+                  <div className="text-xs text-slate-500 mt-2">
+                    Rows that are 100% identical copies across all column values.
                   </div>
                 </div>
+
                 <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 flex flex-col justify-center">
                   <div className="flex items-center space-x-2 text-slate-400 mb-2">
-                    <ListFilter className="w-5 h-5" />
-                    <span className="font-semibold uppercase">Duplicate Percentage</span>
+                    <Layers className="w-5 h-5 text-cyan-400" />
+                    <span className="font-semibold uppercase text-xs">Potential Duplicate Entities</span>
                   </div>
-                  <div className={`text-4xl font-bold ${profile.duplicateRowPercentage ? 'text-rose-400' : 'text-emerald-400'}`}>
-                    {profile.duplicateRowPercentage || 0}%
+                  <div className={`text-4xl font-bold ${profile.potentialDuplicateEntities?.length ? 'text-amber-400' : 'text-emerald-400'}`}>
+                    {profile.potentialDuplicateEntities?.length || 0}
+                    <span className="text-sm font-normal text-slate-400 ml-2">identified columns</span>
                   </div>
-                  <div className="text-sm text-slate-500 mt-2">
-                    Percentage of the dataset containing exact duplicates.
+                  <div className="text-xs text-slate-500 mt-2">
+                    Repeated contact or business identity values across otherwise distinct rows.
                   </div>
                 </div>
               </div>
 
-              <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-                <table className="w-full text-left text-sm whitespace-nowrap">
-                  <thead className="bg-slate-950/50 text-slate-400 border-b border-slate-800">
-                    <tr>
-                      <th className="px-4 py-3 font-semibold">Column</th>
-                      <th className="px-4 py-3 font-semibold">Unique %</th>
-                      <th className="px-4 py-3 font-semibold">Duplicate Suspect</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/50">
-                    {Object.values(profile.columns).filter(c => c.uniquePercentage < 100).sort((a,b) => b.uniquePercentage - a.uniquePercentage).map(col => (
-                      <tr key={col.columnName} className="hover:bg-slate-800/30 transition-colors">
-                        <td className="px-4 py-3 font-mono text-emerald-300">{col.columnName}</td>
-                        <td className="px-4 py-3 text-slate-400">{col.uniquePercentage}%</td>
-                        <td className="px-4 py-3">
-                          {col.uniquePercentage > 95 && col.uniquePercentage < 100 ? (
-                            <span className="text-amber-400 text-xs">Possible PK Duplicates</span>
-                          ) : (
-                            <span className="text-slate-500 text-xs">Standard distribution</span>
-                          )}
-                        </td>
+              {/* Potential Duplicate Entities Table */}
+              {profile.potentialDuplicateEntities && profile.potentialDuplicateEntities.length > 0 && (
+                <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                  <div className="p-4 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between">
+                    <h4 className="text-sm font-bold text-white flex items-center space-x-2">
+                      <Layers className="w-4 h-4 text-amber-400" />
+                      <span>Potential Duplicate Entity Groups</span>
+                    </h4>
+                    <span className="text-xs text-slate-400">Review recommended (non-destructive)</span>
+                  </div>
+                  <table className="w-full text-left text-sm whitespace-nowrap">
+                    <thead className="bg-slate-950/40 text-slate-400 border-b border-slate-800 text-xs">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">Entity Column</th>
+                        <th className="px-4 py-3 font-semibold">Category Label</th>
+                        <th className="px-4 py-3 font-semibold">Duplicate Groups</th>
+                        <th className="px-4 py-3 font-semibold">Affected Rows</th>
+                        <th className="px-4 py-3 font-semibold">Sample Masked Values</th>
                       </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/50">
+                      {profile.potentialDuplicateEntities.map((pde, idx) => (
+                        <tr key={idx} className="hover:bg-slate-800/30">
+                          <td className="px-4 py-3 font-mono text-emerald-300 font-semibold">{pde.column}</td>
+                          <td className="px-4 py-3">
+                            <span className="px-2 py-0.5 rounded text-xs bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                              {pde.label}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-slate-300">{pde.duplicateGroupsCount} groups</td>
+                          <td className="px-4 py-3 text-slate-300">{pde.affectedRowCount} ({pde.affectedPercentage}%)</td>
+                          <td className="px-4 py-3 text-xs text-slate-400 font-mono">
+                            {pde.sampleValues.map(s => `${s.value} (${s.count}x)`).join(', ')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* SEMANTIC VALIDATION */}
+          {activeTab === 'semantic' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
+                  <div className="flex items-center space-x-2 text-sky-400 mb-2">
+                    <Mail className="w-5 h-5" />
+                    <span className="font-semibold text-xs uppercase text-slate-300">Email Validation</span>
+                  </div>
+                  <p className="text-xs text-slate-400 mb-3">Checks for syntax validity, proper domain structure, and masked samples.</p>
+                  <div className="space-y-2">
+                    {profile.issues?.filter(i => i.issueType === 'EMAIL_SYNTAX').length ? (
+                      profile.issues?.filter(i => i.issueType === 'EMAIL_SYNTAX').map((iss, idx) => (
+                        <div key={idx} className="p-3 bg-rose-950/20 border border-rose-900/40 rounded-lg text-xs space-y-1">
+                          <div className="font-semibold text-rose-300">{iss.column}</div>
+                          <div className="text-slate-300">{iss.issue}</div>
+                          <div className="text-slate-400">{iss.affectedRowCount} affected rows ({iss.affectedPercentage}%)</div>
+                          {iss.maskedSampleValues && iss.maskedSampleValues.length > 0 && (
+                            <div className="text-[11px] text-amber-300 font-mono">Sample: {iss.maskedSampleValues.join(', ')}</div>
+                          )}
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-xs text-emerald-400 flex items-center space-x-1.5 py-2">
+                        <Check className="w-4 h-4" /> <span>All email addresses conform to valid RFC syntax.</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
+                  <div className="flex items-center space-x-2 text-teal-400 mb-2">
+                    <Phone className="w-5 h-5" />
+                    <span className="font-semibold text-xs uppercase text-slate-300">Phone Standardization</span>
+                  </div>
+                  <p className="text-xs text-slate-400 mb-3">Treated strictly as contact identifiers, not numeric measures.</p>
+                  <div className="space-y-2">
+                    {profile.issues?.filter(i => i.issueType?.startsWith('PHONE_')).length ? (
+                      profile.issues?.filter(i => i.issueType?.startsWith('PHONE_')).map((iss, idx) => (
+                        <div key={idx} className="p-3 bg-amber-950/20 border border-amber-900/40 rounded-lg text-xs space-y-1">
+                          <div className="font-semibold text-amber-300">{iss.column}</div>
+                          <div className="text-slate-300">{iss.issue}</div>
+                          <div className="text-slate-400">{iss.affectedRowCount} affected rows ({iss.affectedPercentage}%)</div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-xs text-emerald-400 flex items-center space-x-1.5 py-2">
+                        <Check className="w-4 h-4" /> <span>Phone numbers have consistent text formatting.</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
+                  <div className="flex items-center space-x-2 text-indigo-400 mb-2">
+                    <CheckSquare className="w-5 h-5" />
+                    <span className="font-semibold text-xs uppercase text-slate-300">Identifier Integrity</span>
+                  </div>
+                  <p className="text-xs text-slate-400 mb-3">Evaluates uniqueness, primary keys, and reference IDs.</p>
+                  <div className="space-y-1.5 text-xs">
+                    {Object.values(profile.columns).filter(c => c.semanticType === 'identifier').map(c => (
+                      <div key={c.columnName} className="flex justify-between items-center py-1 border-b border-slate-800/50">
+                        <span className="font-mono text-emerald-300">{c.columnName}</span>
+                        <span className="text-slate-400">{c.uniquePercentage}% unique</span>
+                      </div>
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -742,6 +849,135 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
             </div>
           )}
 
+          {/* CONSISTENCY */}
+          {activeTab === 'consistency' && (
+            <div className="space-y-6">
+              {/* Categorical Inconsistencies */}
+              <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between">
+                  <h4 className="text-sm font-bold text-white flex items-center space-x-2">
+                    <Layers className="w-4 h-4 text-fuchsia-400" />
+                    <span>Categorical Inconsistencies & Suggested Mappings</span>
+                  </h4>
+                  <span className="text-xs text-slate-400">Case variants, extra spaces, abbreviations</span>
+                </div>
+                {profile.categoricalInconsistencies && profile.categoricalInconsistencies.length > 0 ? (
+                  <div className="p-4 space-y-4">
+                    {profile.categoricalInconsistencies.map((cat, cIdx) => (
+                      <div key={cIdx} className="space-y-2">
+                        <div className="font-mono text-xs font-semibold text-emerald-300">{cat.column}</div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {cat.groups.map((grp, gIdx) => (
+                            <div key={gIdx} className="p-3 bg-slate-950 rounded-lg border border-slate-800 text-xs space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-slate-400">Canonical Target:</span>
+                                <span className="font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 font-mono">
+                                  {grp.canonical}
+                                </span>
+                              </div>
+                              <div className="space-y-1">
+                                <span className="text-slate-500 text-[11px] block">Variants detected:</span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {grp.variants.map((v, vIdx) => (
+                                    <span key={vIdx} className="px-2 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/20 font-mono text-[11px]">
+                                      "{v}" → {grp.canonical}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-8 text-center text-slate-500 text-xs">
+                    No inconsistent categorical representations detected.
+                  </div>
+                )}
+              </div>
+
+              {/* Mixed Date Formats */}
+              {profile.dateConsistency && profile.dateConsistency.length > 0 && (
+                <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                  <div className="p-4 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between">
+                    <h4 className="text-sm font-bold text-white flex items-center space-x-2">
+                      <Calendar className="w-4 h-4 text-amber-400" />
+                      <span>Date Format Consistency</span>
+                    </h4>
+                    <span className="text-xs text-slate-400">Recommended standard: ISO YYYY-MM-DD</span>
+                  </div>
+                  <div className="p-4 space-y-3">
+                    {profile.dateConsistency.map((dc, idx) => (
+                      <div key={idx} className="p-3 bg-slate-950 rounded-lg border border-slate-800 text-xs space-y-2">
+                        <div className="font-semibold text-emerald-300 font-mono">{dc.column}</div>
+                        <div className="flex flex-wrap gap-2">
+                          {dc.mixedFormats.map((mf, mIdx) => (
+                            <span key={mIdx} className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                              <span className="font-mono text-cyan-300">{mf.format}</span>: {mf.count} rows ({mf.percentage}%)
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* BUSINESS RULES */}
+          {activeTab === 'business_rules' && (
+            <div className="space-y-4">
+              {!profile.businessRules || profile.businessRules.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-12 text-slate-500 border border-slate-800 rounded-xl bg-slate-900 border-dashed">
+                  <CheckCircle2 className="w-12 h-12 mb-3 text-emerald-500/50" />
+                  <p className="font-semibold text-white">All Multi-Column Business Rules Pass</p>
+                  <p className="text-sm mt-1">Cross-column arithmetic and logical conditions successfully reconciled.</p>
+                </div>
+              ) : (
+                profile.businessRules.map((rule, idx) => (
+                  <div key={idx} className="p-5 rounded-xl border bg-rose-950/20 border-rose-900/50 flex flex-col space-y-3">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <div className="flex items-center space-x-2">
+                          <span className="text-sm font-bold text-white font-mono">{rule.ruleName}</span>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-rose-500/20 text-rose-400">
+                            {rule.severity}
+                          </span>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300">
+                            {rule.isInferred ? 'Inferred Rule' : 'Deterministic'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-300 mt-1">
+                          Condition: <code className="text-cyan-300 font-mono bg-slate-900 px-1.5 py-0.5 rounded">{rule.formulaOrCondition}</code>
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-sm font-bold text-rose-400">{rule.affectedRowCount} rows</div>
+                        <div className="text-xs text-slate-500">{rule.affectedPercentage}% mismatch</div>
+                      </div>
+                    </div>
+
+                    {rule.examples && rule.examples.length > 0 && (
+                      <div className="p-3 bg-slate-950 rounded-lg border border-slate-800/80 text-xs space-y-1.5 font-mono">
+                        <span className="text-slate-500 text-[11px] uppercase tracking-wider block font-sans">Representative Calculation Mismatch:</span>
+                        {rule.examples.map((ex, eIdx) => (
+                          <div key={eIdx} className="flex flex-wrap items-center gap-3 text-slate-300">
+                            <span>Actual values: {JSON.stringify(ex.actual)}</span>
+                            <span className="text-emerald-400">Expected: {String(ex.expected)}</span>
+                            <span className="text-rose-400">Diff: {String(ex.difference)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
           {/* ISSUES & INSPECT ROWS */}
           {activeTab === 'issues' && (
             <div className="flex h-full space-x-6 min-h-0">
@@ -776,21 +1012,41 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                             }`}>
                               {issue.severity}
                             </span>
+                            {issue.issueType && (
+                              <span className="text-[10px] px-1.5 py-0.5 bg-slate-800 text-slate-400 rounded font-mono">
+                                {issue.issueType}
+                              </span>
+                            )}
                           </div>
                           <p className="text-sm text-slate-300 mt-1.5 leading-relaxed break-words">{issue.issue}</p>
+                          {issue.whyItMatters && (
+                            <p className="text-xs text-slate-400 mt-1 italic">{issue.whyItMatters}</p>
+                          )}
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-xs text-slate-400">
                             <div className="flex items-center space-x-1"><Hash className="w-3.5 h-3.5" /> <span>Affected: {issue.affectedRowCount?.toLocaleString()} ({issue.affectedPercentage}%)</span></div>
                             <div className="flex items-center space-x-1"><CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" /> <span className="truncate">Rec: {issue.recommendedAction}</span></div>
                           </div>
                         </div>
                         
-                        <button 
-                          onClick={() => handleInspectIssue(issue)}
-                          className="flex-shrink-0 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs rounded border border-slate-700 transition-colors flex items-center space-x-1"
-                        >
-                          <ListFilter className="w-3.5 h-3.5" />
-                          <span>Inspect Rows</span>
-                        </button>
+                        <div className="flex flex-col space-y-1.5 shrink-0">
+                          <button 
+                            onClick={() => handleInspectIssue(issue)}
+                            className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs rounded border border-slate-700 transition-colors flex items-center space-x-1"
+                          >
+                            <ListFilter className="w-3.5 h-3.5" />
+                            <span>Inspect Rows</span>
+                          </button>
+                          {onNavigateToCleaning && (
+                            <button
+                              onClick={onNavigateToCleaning}
+                              className="px-3 py-1.5 bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-300 text-xs rounded border border-indigo-500/30 transition-colors flex items-center space-x-1"
+                              title="Open in Data Cleaning & Transformation"
+                            >
+                              <Wrench className="w-3 h-3" />
+                              <span>Clean / Fix</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ))
@@ -846,9 +1102,20 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                       </div>
                     )}
                   </div>
-                  <div className="p-3 border-t border-slate-800 bg-slate-950/50 text-xs text-slate-500 text-center flex items-center justify-center space-x-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Read-only sample view. Max 100 rows shown.</span>
+                  <div className="p-3 border-t border-slate-800 bg-slate-950/50 text-xs text-slate-500 text-center flex items-center justify-between px-4">
+                    <span className="flex items-center space-x-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Read-only sample view. Max 100 rows shown.</span>
+                    </span>
+                    {onNavigateToCleaning && (
+                      <button
+                        onClick={onNavigateToCleaning}
+                        className="text-indigo-400 hover:text-indigo-300 font-medium flex items-center space-x-1"
+                      >
+                        <span>Open in Data Cleaning</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -889,8 +1156,8 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                   </div>
                 ) : aiRecommendations ? (
                   <div className="prose prose-invert max-w-none text-sm text-slate-300 leading-relaxed">
-                    {aiRecommendations.split('\\n').map((line, i) => (
-                      <p key={i} className="mb-2">{line.replace(/\\*\\*/g, '').replace(/\\*/g, '•')}</p>
+                    {aiRecommendations.split('\n').map((line, i) => (
+                      <p key={i} className="mb-2">{line.replace(/\*\*/g, '').replace(/\*/g, '•')}</p>
                     ))}
                   </div>
                 ) : (
@@ -930,7 +1197,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                   <span className="text-emerald-400 font-mono text-base">{selectedTable?.name || 'No Source Selected'}</span>
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Automated profiling, anomaly detection, and data health scoring.
+                  Automated semantic profiling, consistency checking, and business rule validation.
                 </p>
               </div>
             </div>
