@@ -155,12 +155,26 @@ export class DataQualitySemanticEngine {
       'Statistical Outliers': { points: 0, reasons: [] }
     };
 
-    const addPenalty = (category: string, points: number, reason: string, maxCategoryPoints = 20) => {
+    const categoryMaxPoints: Record<string, number> = {
+      'Missing Data': 8,
+      'Exact Duplicates': 10,
+      'Potential Duplicate Entities': 10,
+      'Type Consistency': 10,
+      'Semantic Type Violations': 15,
+      'Categorical Inconsistencies': 10,
+      'Date Quality & Formats': 10,
+      'Numeric & Format Validation': 5,
+      'Business Rule Violations': 15,
+      'Statistical Outliers': 5
+    };
+
+    const addPenalty = (category: string, points: number, reason: string, maxCategoryPoints?: number) => {
       if (!pointsLostByCategory[category]) {
         pointsLostByCategory[category] = { points: 0, reasons: [] };
       }
+      const limit = maxCategoryPoints ?? categoryMaxPoints[category] ?? 20;
       const cat = pointsLostByCategory[category];
-      const newPoints = Math.min(maxCategoryPoints, cat.points + points);
+      const newPoints = Math.min(limit, cat.points + points);
       cat.points = newPoints;
       if (!cat.reasons.includes(reason)) {
         cat.reasons.push(reason);

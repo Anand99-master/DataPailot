@@ -73,6 +73,7 @@ interface DataCleaningWorkspaceProps {
   onOpenConnectModal?: () => void;
   onBrowseSampleDatasets?: () => void;
   onLearnMore?: () => void;
+  onNavigateToQuality?: () => void;
 }
 
 export const DataCleaningWorkspace: React.FC<DataCleaningWorkspaceProps> = ({
@@ -88,7 +89,8 @@ export const DataCleaningWorkspace: React.FC<DataCleaningWorkspaceProps> = ({
   onOpenImportModal,
   onOpenConnectModal,
   onBrowseSampleDatasets,
-  onLearnMore
+  onLearnMore,
+  onNavigateToQuality
 }) => {
   const [activeSource, setActiveSource] = useState<ImportedDataset | null>(dataset);
   const [activeTab, setActiveTab] = useState<CleaningTabId>('overview');
@@ -134,15 +136,15 @@ export const DataCleaningWorkspace: React.FC<DataCleaningWorkspaceProps> = ({
     }
   }, [selectedSchema, activeSource]);
 
-  // Sync activeSource when dataset prop changes and ensure full dataset rows are loaded
+  // Sync activeSource when dataset prop changes and ensure full dataset rows and canonical profile are loaded
   useEffect(() => {
     if (dataset) {
       setActiveSource(dataset);
-      if (!(dataset as any).rows && dataset.datasetId) {
+      if (dataset.datasetId) {
         CleaningApiClient.getSourceDetails(dataset.datasetId)
           .then(fullDs => {
-            if (fullDetailsMatch(fullDs)) {
-              setActiveSource(prev => prev && prev.datasetId === fullDs.datasetId ? fullDs : prev);
+            if (fullDs) {
+              setActiveSource(prev => prev && prev.datasetId === fullDs.datasetId ? { ...prev, ...fullDs } : fullDs);
             }
           })
           .catch(() => {});
@@ -837,6 +839,7 @@ export const DataCleaningWorkspace: React.FC<DataCleaningWorkspaceProps> = ({
               preview={preview}
               onAddQuickStep={handleAddStep}
               onNavigateTab={setActiveTab}
+              onNavigateToQuality={onNavigateToQuality}
             />
           )}
 

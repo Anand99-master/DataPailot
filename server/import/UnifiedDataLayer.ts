@@ -14,6 +14,7 @@ import { QuerySafetyValidator } from '../database/QuerySafetyValidator';
 import { ImportSecurity } from './ImportSecurity';
 import { DataProfiler } from './DataProfiler';
 import { DataQualitySemanticEngine } from '../services/DataQualitySemanticEngine';
+import { DataQualityService } from '../services/DataQualityService';
 import { PerformanceJobManager } from '../services/PerformanceJobManager';
 import { Logger } from '../utils/logger';
 
@@ -201,23 +202,23 @@ export class UnifiedDataLayer {
       }
     }
 
-    // Auto-profile dataset using sampled/exact engine
-    const profile = DataProfiler.profile(
+    // Auto-profile dataset using sampled/exact engine and canonical DataQualityService enrichment
+    let profile = DataProfiler.profile(
       datasetId,
       params.sourceName,
       params.columns,
       params.rows
     );
 
-    // Apply deterministic semantic analysis to ensure canonical semantic types
+    // Apply canonical DataQualityService enrichment (semantic engine, business rules, explainable health score)
     try {
-      DataQualitySemanticEngine.analyze(
+      profile = DataQualityService.enrichProfile(
         profile,
-        params.columns,
-        params.rows.slice(0, 1000)
+        params.rows.slice(0, 10000),
+        params.columns
       );
     } catch (err) {
-      Logger.warn('Failed to pre-compute semantic types during dataset registration', { error: String(err) });
+      Logger.warn('Failed to compute canonical data quality profile during dataset registration', { error: String(err) });
     }
 
     const previewRows = params.rows.slice(0, ImportSecurity.MAX_PREVIEW_ROWS);

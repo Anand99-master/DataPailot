@@ -73,6 +73,24 @@ export class DataCleaningService {
     if (!cleanId.startsWith('db:')) {
       const importedDs = udl.findDataset(sessionIdOrStoreKey, cleanId);
       if (importedDs) {
+        if (!importedDs.profile || !importedDs.profile.healthScoreContributors) {
+          try {
+            const dsRows = (importedDs as any).rows || [];
+            const base = importedDs.profile || DataProfiler.profile(
+              importedDs.datasetId,
+              importedDs.name,
+              importedDs.columns,
+              dsRows
+            );
+            importedDs.profile = DataQualityService.enrichProfile(
+              base,
+              dsRows.slice(0, 10000),
+              importedDs.columns
+            );
+          } catch (e) {
+            // keep existing profile
+          }
+        }
         const queryRes = await udl.executeQuery(sessionIdOrStoreKey, `SELECT * FROM "${importedDs.tableName}"`, { maxRows });
         return {
           datasetId: importedDs.datasetId,
@@ -253,20 +271,52 @@ export class DataCleaningService {
       throw new Error('Pipeline preview was cancelled by user.');
     }
 
-    // Profile before and after (using sample if large dataset)
-    const qualityBefore = source.profile || DataProfiler.profile(
-      source.datasetId,
-      source.name,
-      source.columns,
-      allRows
-    );
+    // Profile before and after (using sample if large dataset) with canonical DataQuality enrichment
+    let qualityBefore = source.profile;
+    if (!qualityBefore || !qualityBefore.healthScoreContributors) {
+      try {
+        const base = DataProfiler.profile(
+          source.datasetId,
+          source.name,
+          source.columns,
+          allRows
+        );
+        qualityBefore = DataQualityService.enrichProfile(
+          base,
+          allRows.slice(0, 10000),
+          source.columns
+        );
+      } catch {
+        qualityBefore = source.profile || DataProfiler.profile(
+          source.datasetId,
+          source.name,
+          source.columns,
+          allRows
+        );
+      }
+    }
 
-    const qualityAfter = DataProfiler.profile(
-      `${source.datasetId}_cleaned_preview`,
-      `${source.name} (Cleaned)`,
-      chunkRes.columns,
-      chunkRes.cleanedRows
-    );
+    let qualityAfter: DataProfile;
+    try {
+      const baseAfter = DataProfiler.profile(
+        `${source.datasetId}_cleaned_preview`,
+        `${source.name} (Cleaned)`,
+        chunkRes.columns,
+        chunkRes.cleanedRows
+      );
+      qualityAfter = DataQualityService.enrichProfile(
+        baseAfter,
+        chunkRes.cleanedRows.slice(0, 10000),
+        chunkRes.columns
+      );
+    } catch {
+      qualityAfter = DataProfiler.profile(
+        `${source.datasetId}_cleaned_preview`,
+        `${source.name} (Cleaned)`,
+        chunkRes.columns,
+        chunkRes.cleanedRows
+      );
+    }
 
     if (chunkRes.summary) {
       chunkRes.summary.dataQualityBefore = qualityBefore.overallQualityScore || 0;

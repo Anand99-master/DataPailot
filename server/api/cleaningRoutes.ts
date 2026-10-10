@@ -5,6 +5,7 @@ import { ApiResponse } from '../utils/apiResponse';
 import { Logger } from '../utils/logger';
 import { DataCleaningService } from '../services/DataCleaningService';
 import { DataProfiler } from '../import/DataProfiler';
+import { DataQualityService } from '../services/DataQualityService';
 import { AiCleaningService } from '../ai/AiCleaningService';
 import { ExportFormat } from '../../src/types/import';
 import { requireAuth, requirePermission } from '../middleware/authMiddleware';
@@ -27,13 +28,31 @@ cleaningRoutes.get('/source/:datasetId', async (req: Request, res: Response) => 
 
     const source = await DataCleaningService.getSourceInfo(storeKey, datasetId);
 
-    // Ensure full dataset profile is populated on all source rows
-    const profile = source.profile || DataProfiler.profile(
-      source.datasetId,
-      source.name,
-      source.columns,
-      source.rows
-    );
+    // Ensure canonical Data Quality profile is populated on all source rows
+    let profile = source.profile;
+    if (!profile || !profile.healthScoreContributors || !profile.issues || profile.issues.length === 0) {
+      try {
+        if (source.isDatabaseTable) {
+          profile = await DataQualityService.profile(storeKey, source.schema, source.tableName, false);
+        } else {
+          const base = DataProfiler.profile(
+            source.datasetId,
+            source.name,
+            source.columns,
+            source.rows
+          );
+          profile = DataQualityService.enrichProfile(base, source.rows.slice(0, 10000), source.columns);
+        }
+      } catch (err) {
+        Logger.warn('Failed to compute canonical profile in cleaning source route', { error: String(err) });
+        profile = source.profile || DataProfiler.profile(
+          source.datasetId,
+          source.name,
+          source.columns,
+          source.rows
+        );
+      }
+    }
 
     const dataset = {
       datasetId: source.datasetId,

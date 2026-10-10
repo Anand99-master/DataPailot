@@ -945,6 +945,55 @@ Output strictly valid JSON matching the requested schema.`;
       }
     }
 
+    // 12. CANONICAL DATA QUALITY ISSUES MAPPING
+    if (profile.issues && Array.isArray(profile.issues)) {
+      for (const issue of profile.issues) {
+        if (!issue.column || issue.column === 'TABLE_LEVEL') continue;
+        const colMeta = colMap.get(issue.column);
+        if (!colMeta) continue;
+
+        // Check if already covered in recommendations
+        const alreadyCovered = recommendations.some(
+          r => r.column === issue.column && (
+            (issue.remediation && r.transformationType === issue.remediation.transformType) ||
+            r.problem.toLowerCase().includes(issue.issue.toLowerCase().slice(0, 15))
+          )
+        );
+        if (alreadyCovered) continue;
+
+        if (issue.remediation && issue.remediation.transformType) {
+          const tType = issue.remediation.transformType as any;
+          if (AiCleaningService.VALID_TRANSFORM_TYPES.has(tType) && !existingStepSignatures.has(`${tType}:${issue.column}`)) {
+            const priority = issue.severity === 'Critical' ? 'Critical' : (issue.severity === 'Warning' ? 'High' : 'Medium');
+            const category = tType === 'MAP_VALUES' ? 'mapping' : (tType === 'STANDARDIZE_DATE' ? 'dates' : (tType === 'TEXT_CLEAN' ? 'text' : (tType === 'NUMERIC_CLEAN' ? 'numeric' : (tType === 'REMOVE_DUPLICATES' ? 'duplicates' : 'types'))));
+            recommendations.push({
+              id: `ai_rec_${Date.now()}_${recCounter++}`,
+              datasetId: dataset.datasetId,
+              column: issue.column,
+              category,
+              priority,
+              problem: issue.issue,
+              why: issue.whyItMatters || 'Data quality issue impacts accuracy of analytics and joins.',
+              proposedTransformation: issue.remediation.description || issue.recommendedAction || `Apply ${tType} on "${issue.column}".`,
+              whatCouldChange: `Values in "${issue.column}" will be sanitized according to canonical rules.`,
+              transformationType: tType,
+              suggestedParams: { column: issue.column, ...(issue.remediation.suggestedParams || {}) },
+              confidence: (issue.confidence ? (issue.confidence > 0.9 ? 'High' : 'Medium') : 'High') as any,
+              confidenceScore: Math.round((issue.confidence || 0.95) * 100),
+              confidenceReason: 'Deterministic Data Quality 2.0 semantic rule detection.',
+              risk: 'Low',
+              estimatedRowsAffected: issue.affectedRowCount || 1,
+              sampleBefore: issue.maskedSampleValues && issue.maskedSampleValues.length > 0 ? issue.maskedSampleValues : ['Sample issue value'],
+              sampleAfter: ['Canonical sanitized value'],
+              potentialIssues: [],
+              status: 'Pending',
+              createdAt: new Date().toISOString()
+            });
+          }
+        }
+      }
+    }
+
     return recommendations;
   }
 

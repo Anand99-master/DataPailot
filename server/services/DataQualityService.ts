@@ -144,7 +144,10 @@ export class DataQualityService {
     return 'unknown';
   }
 
-  private static enrichProfile(
+  /**
+   * Enriches a base statistical profile with semantic validations, cross-column rules, and health scoring.
+   */
+  public static enrichProfile(
     profile: DataProfile,
     sampleRows: Record<string, unknown>[],
     columns?: ColumnMetadata[]
