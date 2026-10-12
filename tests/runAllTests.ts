@@ -66,6 +66,7 @@ import { runAnalysisToolkitDataSourceSelectorTests } from './testAnalysisToolkit
 import { runDataQualitySemanticValidationTests } from './testDataQualitySemanticBusinessValidation';
 import { runAiQualityRecommendationsUiTests } from './testAiQualityRecommendationsUi';
 import { runDataCleaningQualityScoreConsistencyTests } from './testDataCleaningQualityScoreConsistency';
+import { runSqlValidationAndRepairPipelineTests } from './testSqlValidationAndRepairPipeline';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -144,7 +145,8 @@ export const suites: TestGroup[] = [
   { name: '61. ANALYSIS TOOLKIT DATA SOURCE SELECTOR & CANONICAL METADATA MATRIX', runner: runAnalysisToolkitDataSourceSelectorTests },
   { name: '62. DATA QUALITY 2.0 SEMANTIC, CONSISTENCY & BUSINESS RULE VALIDATION MATRIX', runner: runDataQualitySemanticValidationTests },
   { name: '63. DATA QUALITY 2.0 AI RECOMMENDATIONS STRUCTURED CARDS & UX MATRIX', runner: runAiQualityRecommendationsUiTests },
-  { name: '64. DATA CLEANING & TRANSFORMATION QUALITY SCORE CONSISTENCY & RECOMMENDATIONS MATRIX', runner: runDataCleaningQualityScoreConsistencyTests }
+  { name: '64. DATA CLEANING & TRANSFORMATION QUALITY SCORE CONSISTENCY & RECOMMENDATIONS MATRIX', runner: runDataCleaningQualityScoreConsistencyTests },
+  { name: '65. SQL VALIDATION & REPAIR PIPELINE, CTE & COMPOUND QUERY MATRIX', runner: runSqlValidationAndRepairPipelineTests }
 ];
 
 async function runAll() {

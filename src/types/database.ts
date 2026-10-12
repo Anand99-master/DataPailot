@@ -215,6 +215,10 @@ export interface AiSqlGenerationResult {
   sourceType?: 'CONNECTED_DATABASE' | 'IMPORTED_DATASET';
   cleaningRecommendations?: CleaningRecommendationSummary[];
   qualityIssues?: QualityIssueSummary[];
+  wasRepaired?: boolean;
+  originalSql?: string;
+  repairDetails?: string;
+  dialect?: string;
 }
 
 export interface AiExplainSqlResult {
@@ -243,6 +247,8 @@ export interface AiFixSqlResult {
   assumptions: string[];
   warnings: string[];
   validationPassed: boolean;
+  wasRepaired?: boolean;
+  repairDetails?: string;
 }
 
 export interface AiMessage {

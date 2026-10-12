@@ -1,8 +1,10 @@
 import { getGeminiClient, isGeminiConfigured, generateContentWithFallback } from './geminiClient';
 import { AiProviderService } from './AiProviderService';
-import { SchemaContextService } from './SchemaContextService';
+import { SchemaContextService, TableSchemaContext } from './SchemaContextService';
 import { SchemaValidator } from './SchemaValidator';
 import { QuerySafetyValidator } from '../database/QuerySafetyValidator';
+import { SqlValidationPipeline } from './SqlValidationPipeline';
+import { SqlRepairEngine } from './SqlRepairEngine';
 import { ConnectionManager } from '../database/ConnectionManager';
 import { Logger } from '../utils/logger';
 import { IntentClassificationService, AiIntentType } from './IntentClassificationService';
@@ -41,6 +43,10 @@ export interface SqlGenerationResponse {
   conversationalResponse?: string;
   qualityIssues?: any[];
   cleaningRecommendations?: any[];
+  wasRepaired?: boolean;
+  originalSql?: string;
+  repairDetails?: string;
+  dialect?: string;
 }
 
 export interface ExplainSqlResponse {
@@ -69,6 +75,8 @@ export interface FixSqlErrorResponse {
   assumptions: string[];
   warnings: string[];
   validationPassed: boolean;
+  wasRepaired?: boolean;
+  repairDetails?: string;
 }
 
 function isCleaningOrAnalysisRequest(question: string): boolean {
@@ -403,10 +411,16 @@ export class AiAssistantService {
           };
         }
 
-        const safetyResult = QuerySafetyValidator.validate(generatedSql);
-        if (!safetyResult.isValid) {
+        const pipelineResult = SqlValidationPipeline.validateAndRepair(
+          generatedSql,
+          'SQLite',
+          schemaContext.tables,
+          { autoRepair: true }
+        );
+
+        if (!pipelineResult.isValid) {
           if (currentAttempt < 2) {
-            retryFeedback = `SECURITY REJECTION: The generated SQL was rejected: ${safetyResult.error}. Generate only read-only single-statement SELECT queries.`;
+            retryFeedback = `VALIDATION REJECTION: ${pipelineResult.errors.join('; ')}. Generate valid SQLite read-only SQL matching verified dataset columns.`;
             continue;
           } else {
             return {
@@ -415,38 +429,30 @@ export class AiAssistantService {
               tablesUsed: parsed.tablesUsed || [],
               explanation: parsed.explanation || '',
               assumptions: parsed.assumptions || [],
-              warnings: [`Safety validation failed: ${safetyResult.error}`],
-              validationPassed: false
+              warnings: pipelineResult.errors.length > 0 ? pipelineResult.errors : ['SQL validation failed'],
+              validationPassed: false,
+              dialect: 'sqlite'
             };
           }
         }
 
-        const schemaValidation = SchemaValidator.validate(generatedSql, schemaContext.tables);
-        if (!schemaValidation.isValid) {
-          if (currentAttempt < 2) {
-            retryFeedback = `SCHEMA MISMATCH: ${schemaValidation.details}. Use only verified columns from the dataset.`;
-            continue;
-          } else {
-            return {
-              understanding: parsed.understanding || request.question,
-              sql: generatedSql,
-              tablesUsed: parsed.tablesUsed || [],
-              explanation: parsed.explanation || '',
-              assumptions: parsed.assumptions || [],
-              warnings: [`Schema validation warning: ${schemaValidation.details}`],
-              validationPassed: false
-            };
-          }
-        }
+        const effectiveSql = pipelineResult.sql;
+        const tablesUsed = pipelineResult.relations.physicalTables.length > 0
+          ? pipelineResult.relations.physicalTables
+          : (Array.isArray(parsed.tablesUsed) && parsed.tablesUsed.length > 0 ? parsed.tablesUsed : [targetDataset.tableName]);
 
         return {
           understanding: parsed.understanding || request.question,
-          sql: generatedSql,
-          tablesUsed: Array.isArray(parsed.tablesUsed) ? parsed.tablesUsed : [targetDataset.tableName],
+          sql: effectiveSql,
+          tablesUsed,
           explanation: parsed.explanation || 'Generated read-only query matching your dataset question.',
           assumptions: Array.isArray(parsed.assumptions) ? parsed.assumptions : [],
-          warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
-          validationPassed: true
+          warnings: Array.isArray(parsed.warnings) ? [...parsed.warnings, ...pipelineResult.warnings] : pipelineResult.warnings,
+          validationPassed: true,
+          wasRepaired: pipelineResult.wasRepaired,
+          originalSql: pipelineResult.originalSql,
+          repairDetails: pipelineResult.repairDetails,
+          dialect: 'sqlite'
         };
       }
 
@@ -597,11 +603,17 @@ export class AiAssistantService {
         };
       }
 
-      // Safety check (strictly read-only analytical SQL)
-      const safetyResult = QuerySafetyValidator.validate(generatedSql);
-      if (!safetyResult.isValid) {
+      // Safety, Dialect, Compound Structural, and Schema Validation Pipeline with Auto-Repair
+      const pipelineResult = SqlValidationPipeline.validateAndRepair(
+        generatedSql,
+        schemaContext.databaseType,
+        schemaContext.tables,
+        { autoRepair: true }
+      );
+
+      if (!pipelineResult.isValid) {
         if (currentAttempt < 2) {
-          retryFeedback = `SECURITY REJECTION: The generated SQL was rejected by the safety validator: ${safetyResult.error}. You MUST generate only read-only single-statement SELECT or WITH queries.`;
+          retryFeedback = `VALIDATION REJECTION: ${pipelineResult.errors.join('; ')}. You MUST generate only read-only single-statement queries complying with ${schemaContext.databaseType} and verified schema tables/columns.`;
           continue;
         } else {
           return {
@@ -610,42 +622,33 @@ export class AiAssistantService {
             tablesUsed: parsed.tablesUsed || [],
             explanation: parsed.explanation || '',
             assumptions: parsed.assumptions || [],
-            warnings: [`Safety validation failed: ${safetyResult.error}`],
-            validationPassed: false
+            warnings: pipelineResult.errors.length > 0 ? pipelineResult.errors : ['Query validation failed'],
+            validationPassed: false,
+            dialect: schemaContext.databaseType
           };
         }
       }
 
-      // Schema check (strictly real tables and columns)
-      const schemaValidation = SchemaValidator.validate(generatedSql, schemaContext.tables);
-      if (!schemaValidation.isValid) {
-        if (currentAttempt < 2) {
-          retryFeedback = `SCHEMA MISMATCH: ${schemaValidation.details}. You MUST use only verified tables and columns present in the schema context. Do not invent identifiers.`;
-          continue;
-        } else {
-          return {
-            understanding: parsed.understanding || request.question,
-            sql: generatedSql,
-            tablesUsed: parsed.tablesUsed || [],
-            explanation: parsed.explanation || '',
-            assumptions: parsed.assumptions || [],
-            warnings: [`Schema validation warning: ${schemaValidation.details}`],
-            validationPassed: false
-          };
-        }
-      }
+      const effectiveSql = pipelineResult.sql;
+      const tablesUsed = pipelineResult.relations.physicalTables.length > 0
+        ? pipelineResult.relations.physicalTables
+        : (Array.isArray(parsed.tablesUsed) ? parsed.tablesUsed : []);
 
       // All validations passed
       return {
         understanding: parsed.understanding || request.question,
-        sql: generatedSql,
-        tablesUsed: Array.isArray(parsed.tablesUsed) ? parsed.tablesUsed : [],
+        sql: effectiveSql,
+        tablesUsed,
         explanation: parsed.explanation || 'Generated a read-only query matching your question.',
         assumptions: Array.isArray(parsed.assumptions) ? parsed.assumptions : [],
-        warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
+        warnings: Array.isArray(parsed.warnings) ? [...parsed.warnings, ...pipelineResult.warnings] : pipelineResult.warnings,
         validationPassed: true,
         intent: 'DATA_QUERY',
-        sourceType: 'CONNECTED_DATABASE'
+        sourceType: 'CONNECTED_DATABASE',
+        wasRepaired: pipelineResult.wasRepaired,
+        originalSql: pipelineResult.originalSql,
+        repairDetails: pipelineResult.repairDetails,
+        dialect: schemaContext.databaseType
       };
     }
 
@@ -813,29 +816,79 @@ Return a JSON object conforming to this exact structure:
   }
 
   /**
-   * Fixes a failed SQL query using database schema and PostgreSQL error message
+   * Fixes a failed SQL query using database schema and error message
    */
   public static async fixSqlError(
     failedSql: string,
     errorMessage: string,
     sessionId: string
   ): Promise<FixSqlErrorResponse> {
-    if (!isGeminiConfigured()) {
-      throw new Error('AI service is not configured.');
-    }
-
+    const udl = UnifiedDataLayer.getInstance();
     const adapter = ConnectionManager.getInstance().getAdapter(sessionId);
-    if (!adapter || !adapter.isConnected()) {
-      throw new Error('Database is not connected.');
+    const isDbConnected = Boolean(adapter && adapter.isConnected());
+    const sessionDatasets = udl.getDatasets(sessionId);
+
+    if (!isDbConnected && sessionDatasets.length === 0) {
+      throw new Error('Database is not connected and no imported datasets exist.');
     }
 
-    const schemaContext = await SchemaContextService.buildContext(adapter, failedSql);
+    const dialect = isDbConnected ? (adapter?.type || 'PostgreSQL') : 'SQLite';
+
+    let schemaTables: TableSchemaContext[] = [];
+    let formattedPromptContext = '';
+
+    if (isDbConnected && adapter) {
+      const schemaContext = await SchemaContextService.buildContext(adapter, failedSql);
+      schemaTables = schemaContext.tables;
+      formattedPromptContext = schemaContext.formattedPromptContext;
+    } else {
+      const schemaContext = SchemaContextService.buildContextForDatasets(sessionDatasets, failedSql);
+      schemaTables = schemaContext.tables;
+      formattedPromptContext = schemaContext.formattedPromptContext;
+    }
+
+    // 1. Attempt deterministic execution-feedback repair first
+    const deterministicRepair = SqlRepairEngine.repairExecutionError(
+      failedSql,
+      errorMessage,
+      dialect,
+      schemaTables
+    );
+
+    if (deterministicRepair.wasRepaired) {
+      const pipelineRes = SqlValidationPipeline.validateAndRepair(
+        deterministicRepair.repairedSql,
+        dialect,
+        schemaTables,
+        { autoRepair: false }
+      );
+
+      if (pipelineRes.isValid) {
+        return {
+          originalSql: failedSql,
+          errorMessage,
+          suggestedSql: deterministicRepair.repairedSql,
+          explanation: `Automatically repaired SQL for ${dialect}: ${deterministicRepair.repairDetails || 'corrected compound branch structure'}`,
+          tablesUsed: pipelineRes.relations.physicalTables,
+          assumptions: [],
+          warnings: pipelineRes.warnings,
+          validationPassed: true,
+          wasRepaired: true,
+          repairDetails: deterministicRepair.repairDetails
+        };
+      }
+    }
+
+    // 2. If deterministic repair not applicable, consult AI
+    if (!AiProviderService.isConfigured()) {
+      throw new Error(`AI service is not configured and deterministic repair could not resolve: ${errorMessage}`);
+    }
 
     const prompt = `
-  You are DataPilot AI, an expert ${schemaContext.databaseType} database analyst.
+You are DataPilot AI, an expert ${dialect} database analyst.
 A user query failed with an execution error. Fix the query using the VERIFIED DATABASE SCHEMA.
 
-${schemaContext.formattedPromptContext}
+${formattedPromptContext}
 
 FAILED SQL:
 \`\`\`sql
@@ -846,10 +899,11 @@ DATABASE ERROR MESSAGE:
 "${errorMessage}"
 
 RULES:
-1. Fix syntax, missing columns, invalid tables, or incorrect JOINs/GROUP BYs.
-2. Use ONLY real tables and columns present in the schema context.
-3. The query MUST be read-only (SELECT or WITH).
-4. Do not invent columns or tables.
+1. Fix syntax, missing columns, invalid tables, or incorrect compound query branch ordering.
+2. In compound queries (UNION, UNION ALL, INTERSECT, EXCEPT), NEVER place ORDER BY or LIMIT before UNION without subquery or CTE isolation.
+3. Use ONLY real tables and columns present in the schema context.
+4. The query MUST be read-only (SELECT or WITH).
+5. Do not invent columns or tables.
 
 Return a JSON object conforming to this exact structure:
 {
@@ -871,25 +925,32 @@ Return a JSON object conforming to this exact structure:
 
     try {
       const parsed = JSON.parse(response.text || '{}');
-      const suggestedSql = (parsed.suggestedSql || '').trim();
+      const rawSuggestedSql = (parsed.suggestedSql || '').trim();
 
-      const safety = QuerySafetyValidator.validate(suggestedSql);
-      const schemaCheck = SchemaValidator.validate(suggestedSql, schemaContext.tables);
+      // Pass suggested SQL through SqlValidationPipeline with autoRepair enabled
+      const pipelineRes = SqlValidationPipeline.validateAndRepair(
+        rawSuggestedSql,
+        dialect,
+        schemaTables,
+        { autoRepair: true }
+      );
 
-      const isValid = safety.isValid && schemaCheck.isValid;
-      const warnings = Array.isArray(parsed.warnings) ? parsed.warnings : [];
-      if (!safety.isValid && safety.error) warnings.push(safety.error);
-      if (!schemaCheck.isValid && schemaCheck.details) warnings.push(schemaCheck.details);
+      const warnings = Array.isArray(parsed.warnings) ? [...parsed.warnings, ...pipelineRes.warnings] : pipelineRes.warnings;
+      if (!pipelineRes.isValid && pipelineRes.errors.length > 0) {
+        warnings.push(...pipelineRes.errors);
+      }
 
       return {
         originalSql: failedSql,
         errorMessage,
-        suggestedSql,
-        explanation: parsed.explanation || 'Corrected SQL based on database schema.',
-        tablesUsed: Array.isArray(parsed.tablesUsed) ? parsed.tablesUsed : [],
+        suggestedSql: pipelineRes.sql,
+        explanation: parsed.explanation || 'Corrected SQL based on database schema and dialect rules.',
+        tablesUsed: pipelineRes.relations.physicalTables.length > 0 ? pipelineRes.relations.physicalTables : (Array.isArray(parsed.tablesUsed) ? parsed.tablesUsed : []),
         assumptions: Array.isArray(parsed.assumptions) ? parsed.assumptions : [],
         warnings,
-        validationPassed: isValid
+        validationPassed: pipelineRes.isValid,
+        wasRepaired: pipelineRes.wasRepaired,
+        repairDetails: pipelineRes.repairDetails
       };
     } catch {
       throw new Error('Failed to generate fix for the query.');
@@ -925,10 +986,10 @@ Return a JSON object conforming to this exact structure:
     }
 
     const dialectRules: Record<string, string> = {
-      postgresql: 'Use PostgreSQL syntax and LIMIT/OFFSET where appropriate.',
-      mysql: 'Use MySQL syntax and LIMIT/OFFSET where appropriate. Do not use PostgreSQL-only functions.',
-      sqlite: 'Use SQLite syntax and LIMIT/OFFSET where appropriate. Use SQLite-compatible date and string functions.',
-      sqlserver: 'Use SQL Server syntax. Use TOP for simple limits, or OFFSET/FETCH only with a deterministic ORDER BY.',
+      postgresql: 'Use PostgreSQL syntax and LIMIT/OFFSET where appropriate. In compound queries (UNION/INTERSECT/EXCEPT), any branch with ORDER BY must be enclosed in parentheses or subquery.',
+      mysql: 'Use MySQL syntax and LIMIT/OFFSET where appropriate. In compound queries (UNION/INTERSECT/EXCEPT), any branch with ORDER BY must be enclosed in parentheses or subquery. Every derived table in FROM must have an alias. Do not use PostgreSQL-only functions.',
+      sqlite: 'Use SQLite syntax. CRITICAL: In compound queries (UNION, UNION ALL, INTERSECT, EXCEPT), NEVER place ORDER BY or LIMIT directly before UNION/UNION ALL. If a branch requires TOP 1 or ranking, isolate it inside a subquery (e.g. SELECT * FROM (SELECT ... ORDER BY ... LIMIT 1) AS b1) or a separate CTE. Use strftime() for date formatting.',
+      sqlserver: 'Use SQL Server syntax. Use TOP for simple limits, or OFFSET/FETCH only with a deterministic ORDER BY. Never use LIMIT.',
       oracle: 'Use Oracle syntax. Use FETCH FIRST/OFFSET or an Oracle-compatible row limiting pattern; do not use LIMIT.'
     };
     const selectedDialectRules = dialectRules[dialect.toLowerCase()] || `Use syntax supported by ${dialect}.`;

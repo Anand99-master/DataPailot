@@ -11,6 +11,7 @@ import {
 } from '../../src/types/import';
 import { DiscoveredTable, TableDetailsResult, TableColumnInfo, QueryResultData } from '../database/DatabaseAdapter';
 import { QuerySafetyValidator } from '../database/QuerySafetyValidator';
+import { SqlRepairEngine } from '../ai/SqlRepairEngine';
 import { ImportSecurity } from './ImportSecurity';
 import { DataProfiler } from './DataProfiler';
 import { DataQualitySemanticEngine } from '../services/DataQualitySemanticEngine';
@@ -696,8 +697,17 @@ export class UnifiedDataLayer {
       try {
         stmt = store.db.prepare(normalizedSql);
       } catch (prepErr: any) {
+        // Attempt execution feedback repair for compound query syntax errors (e.g. ORDER BY before UNION ALL)
+        const repairRes = SqlRepairEngine.repairExecutionError(normalizedSql, prepErr.message || '', 'sqlite');
+        if (repairRes.wasRepaired) {
+          try {
+            stmt = store.db.prepare(repairRes.repairedSql);
+            normalizedSql = repairRes.repairedSql;
+          } catch {}
+        }
+
         // If table not found in this specific store, check if it exists in a related session store
-        if (prepErr.message?.includes('no such table')) {
+        if (!stmt && prepErr.message?.includes('no such table')) {
           const match = normalizedSql.match(/\b(?:FROM|JOIN)\s+"?([a-zA-Z0-9_]+)"?/i);
           const targetTable = match ? match[1] : null;
           if (targetTable) {

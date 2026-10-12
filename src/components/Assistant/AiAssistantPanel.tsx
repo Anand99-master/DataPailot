@@ -66,11 +66,14 @@ type PanelState =
   | 'thinking'
   | 'generating'
   | 'validating'
+  | 'repairing'
+  | 'validated'
   | 'needs_clarification'
   | 'ready_for_review'
   | 'executing'
   | 'success'
-  | 'error';
+  | 'error'
+  | 'failed_after_repair';
 
 function renderFormattedInline(text: string): React.ReactNode[] {
   const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
@@ -184,6 +187,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   const [reviewMode, setReviewMode] = useState(true); // "Review SQL before execution" default true
   const [copiedSql, setCopiedSql] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [viewOriginalMap, setViewOriginalMap] = useState<Record<string, boolean>>({});
 
   // Status of Gemini / AI Provider configuration
   const [aiStatus, setAiStatus] = useState<AiStatus & { providerId?: string; providerName?: string }>({
@@ -365,7 +369,23 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         };
         setMessages(prev => [...prev, assistantMsg]);
       } else {
-        setPanelState('ready_for_review');
+        if (result.wasRepaired) {
+          setPanelState('repairing');
+          const t1 = setTimeout(() => {
+            setPanelState('validated');
+            const t2 = setTimeout(() => {
+              setPanelState('ready_for_review');
+            }, 350);
+            timersRef.current.push(t2);
+          }, 400);
+          timersRef.current.push(t1);
+        } else {
+          setPanelState('validated');
+          const t1 = setTimeout(() => {
+            setPanelState('ready_for_review');
+          }, 350);
+          timersRef.current.push(t1);
+        }
         const assistantMsg: AiMessage = {
           id: String(Date.now() + 1),
           role: 'assistant',
@@ -825,34 +845,71 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
 
                     {/* SQL Syntax display */}
                     <div className="relative rounded-md bg-slate-900 border border-slate-800 overflow-hidden font-mono text-[11px]">
-                      <div className="flex items-center justify-between px-2.5 py-1 bg-slate-950 border-b border-slate-800/80 text-[10px] text-slate-400">
-                        <span className="flex items-center space-x-1">
+                      <div className="flex items-center justify-between px-2.5 py-1.5 bg-slate-950 border-b border-slate-800/80 text-[10px] text-slate-400">
+                        <div className="flex items-center space-x-1.5">
                           <Code className="w-3 h-3 text-emerald-400" />
-                          <span>PostgreSQL (Read-Only)</span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopy(msg.sqlResult?.sql || msg.fixResult?.suggestedSql || '')
-                          }
-                          className="flex items-center space-x-1 hover:text-white transition-colors"
-                          title="Copy SQL"
-                        >
-                          {copiedSql === (msg.sqlResult?.sql || msg.fixResult?.suggestedSql) ? (
-                            <Check className="w-3 h-3 text-emerald-400" />
-                          ) : (
-                            <Copy className="w-3 h-3" />
+                          <span className="capitalize">{msg.sqlResult?.dialect || (activeDataset ? 'SQLite' : 'PostgreSQL')} (Read-Only)</span>
+                          {msg.sqlResult?.wasRepaired && (
+                            <span className="px-1.5 py-0.5 bg-emerald-950/80 border border-emerald-700/60 text-emerald-300 rounded text-[9px] font-sans font-semibold">
+                              ⚡ Auto-Repaired
+                            </span>
                           )}
-                          <span>
-                            {copiedSql === (msg.sqlResult?.sql || msg.fixResult?.suggestedSql)
-                              ? 'Copied'
-                              : 'Copy'}
-                          </span>
-                        </button>
+                        </div>
+                        <div className="flex items-center space-x-2">
+                          {msg.sqlResult?.wasRepaired && msg.sqlResult.originalSql && (
+                            <button
+                              type="button"
+                              onClick={() => setViewOriginalMap(prev => ({ ...prev, [msg.id]: !prev[msg.id] }))}
+                              className="text-[10px] text-indigo-400 hover:text-indigo-300 underline font-sans"
+                              title="Toggle between original AI-generated SQL and repaired valid SQL"
+                            >
+                              {viewOriginalMap[msg.id] ? 'View Repaired SQL' : 'Review Original SQL'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopy(
+                                viewOriginalMap[msg.id] && msg.sqlResult?.originalSql
+                                  ? msg.sqlResult.originalSql
+                                  : (msg.sqlResult?.sql || msg.fixResult?.suggestedSql || '')
+                              )
+                            }
+                            className="flex items-center space-x-1 hover:text-white transition-colors"
+                            title="Copy SQL"
+                          >
+                            {copiedSql === (msg.sqlResult?.sql || msg.fixResult?.suggestedSql) ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            <span>
+                              {copiedSql === (msg.sqlResult?.sql || msg.fixResult?.suggestedSql)
+                                ? 'Copied'
+                                : 'Copy'}
+                            </span>
+                          </button>
+                        </div>
                       </div>
 
+                      {msg.sqlResult?.wasRepaired && msg.sqlResult.repairDetails && !viewOriginalMap[msg.id] && (
+                        <div className="px-2.5 py-1.5 bg-emerald-950/30 border-b border-emerald-900/40 text-[10px] text-emerald-300/90 font-sans flex items-start gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                          <span><strong>Repaired SQL:</strong> {msg.sqlResult.repairDetails}</span>
+                        </div>
+                      )}
+
+                      {viewOriginalMap[msg.id] && (
+                        <div className="px-2.5 py-1.5 bg-amber-950/30 border-b border-amber-900/40 text-[10px] text-amber-300/90 font-sans flex items-start gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                          <span><strong>Original AI-Generated SQL:</strong> Structure before automatic repair.</span>
+                        </div>
+                      )}
+
                       <pre className="p-2.5 text-slate-200 overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-48">
-                        {msg.sqlResult?.sql || msg.fixResult?.suggestedSql}
+                        {viewOriginalMap[msg.id] && msg.sqlResult?.originalSql
+                          ? msg.sqlResult.originalSql
+                          : (msg.sqlResult?.sql || msg.fixResult?.suggestedSql)}
                       </pre>
                     </div>
 
@@ -966,23 +1023,25 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         ))}
 
         {/* Dynamic Loading / State Indicators */}
-        {(panelState === 'thinking' || panelState === 'generating' || panelState === 'validating') && (
+        {(panelState === 'thinking' || panelState === 'generating' || panelState === 'validating' || panelState === 'repairing' || panelState === 'validated') && (
           <div className="flex items-center space-x-2.5 p-3 rounded-lg bg-indigo-950/20 border border-indigo-900/40 text-indigo-300 text-xs animate-pulse">
             <div className="w-4 h-4 rounded-full border-2 border-indigo-400/20 border-t-indigo-400 animate-spin flex-shrink-0" />
             <div>
               {panelState === 'thinking' && <span>Inspecting schema &amp; data profile...</span>}
-              {panelState === 'generating' && <span>Generating analytical response...</span>}
-              {panelState === 'validating' && <span>Validating safety &amp; verified identifiers...</span>}
+              {panelState === 'generating' && <span>Generating SQL...</span>}
+              {panelState === 'validating' && <span>Validating SQL...</span>}
+              {panelState === 'repairing' && <span>Repairing SQL...</span>}
+              {panelState === 'validated' && <span className="text-emerald-400 font-semibold">SQL validated</span>}
             </div>
           </div>
         )}
 
         {/* Error notification banner */}
-        {panelState === 'error' && errorMessage && (
+        {(panelState === 'error' || panelState === 'failed_after_repair') && errorMessage && (
           <div className="p-3 bg-rose-950/30 border border-rose-900/60 rounded-lg text-rose-200 text-xs">
             <div className="flex items-center space-x-1.5 font-semibold text-rose-400 mb-1">
               <AlertTriangle className="w-4 h-4" />
-              <span>Query Generation Error</span>
+              <span>{panelState === 'failed_after_repair' ? 'Execution failed after repair' : 'Query Error'}</span>
             </div>
             <p className="text-[11px] text-rose-300 leading-relaxed">{errorMessage}</p>
           </div>

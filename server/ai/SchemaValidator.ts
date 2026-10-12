@@ -1,27 +1,23 @@
 import { TableSchemaContext } from './SchemaContextService';
+import { SqlParser, ParsedSqlQuery, COMMON_SQL_KEYWORDS } from './SqlParser';
 
 export interface SchemaValidationResult {
   isValid: boolean;
   invalidTables: string[];
   invalidColumns: { table?: string; column: string; reason: string }[];
   details?: string;
+  relationDetails?: {
+    physicalTables: string[];
+    views: string[];
+    ctes: string[];
+    subqueries: string[];
+    columnAliases: string[];
+  };
 }
-
-const COMMON_SQL_KEYWORDS_AND_FUNCTIONS = new Set([
-  'select', 'from', 'where', 'join', 'inner', 'left', 'right', 'full', 'outer', 'cross',
-  'on', 'group', 'by', 'having', 'order', 'limit', 'offset', 'asc', 'desc', 'nulls', 'first', 'last',
-  'as', 'and', 'or', 'not', 'in', 'is', 'null', 'between', 'like', 'ilike', 'similar', 'to',
-  'case', 'when', 'then', 'else', 'end', 'with', 'recursive', 'union', 'all', 'intersect', 'except',
-  'distinct', 'count', 'sum', 'avg', 'min', 'max', 'coalesce', 'nullif', 'greatest', 'least',
-  'date_trunc', 'extract', 'date_part', 'now', 'current_date', 'current_timestamp', 'age',
-  'to_char', 'to_date', 'to_number', 'concat', 'substring', 'trim', 'lower', 'upper', 'round', 'floor', 'ceil',
-  'row_number', 'rank', 'dense_rank', 'ntile', 'lag', 'lead', 'first_value', 'last_value', 'over', 'partition',
-  'cast', 'true', 'false', 'exists', 'any', 'all', 'interval', 'text', 'integer', 'numeric', 'date', 'timestamp', 'boolean'
-]);
 
 export class SchemaValidator {
   /**
-   * Validates generated SQL against verified schema tables and columns
+   * Validates generated SQL against verified schema tables, views, CTEs, and column definitions
    */
   public static validate(
     sql: string,
@@ -30,147 +26,183 @@ export class SchemaValidator {
     const invalidTables: string[] = [];
     const invalidColumns: { table?: string; column: string; reason: string }[] = [];
 
-    // Fast lookup for known tables: lowercase "table" and "schema.table"
+    // 1. Fast lookup for known physical tables and views
     const tableMap = new Map<string, TableSchemaContext>();
+    const viewSet = new Set<string>();
+
     for (const t of knownTables) {
-      tableMap.set(t.tableName.toLowerCase(), t);
-      tableMap.set(`${t.schemaName.toLowerCase()}.${t.tableName.toLowerCase()}`, t);
+      const lowerTable = t.tableName.toLowerCase();
+      const lowerFull = `${(t.schemaName || 'public').toLowerCase()}.${lowerTable}`;
+
+      tableMap.set(lowerTable, t);
+      tableMap.set(lowerFull, t);
+
+      const isView = t.tableType === 'VIEW' || (t as any).table_type === 'VIEW' || (t as any).type === 'VIEW';
+      if (isView) {
+        viewSet.add(lowerTable);
+        viewSet.add(lowerFull);
+      }
     }
 
-    // 1. Strip string literals, comments, and double quotes to avoid false positives
-    const strippedSql = sql
-      .replace(/--.*$/gm, '') // single-line comments
-      .replace(/\/\*[\s\S]*?\*\//g, '') // multi-line comments
-      .replace(/'(?:''|[^'])*'/g, "''"); // string literals
+    // 2. Parse query structure with SqlParser (extracts WITH ctes, subqueries, aliases, relations)
+    const parsed: ParsedSqlQuery = SqlParser.parse(sql, knownTables);
 
-    // 2. Extract referenced tables and aliases from FROM and JOIN clauses
-    // Matches patterns like:
-    // FROM table_name [AS] alias
-    // JOIN "schema"."table" alias
-    const fromJoinRegex = /\b(?:from|join)\s+([a-zA-Z0-9_".]+)(?:\s+(?:as\s+)?([a-zA-Z0-9_"]+))?/gi;
-    let match: RegExpExecArray | null;
+    // Collect CTE names declared in the WITH clause
+    const cteNames = new Set(parsed.ctes.map(c => c.name.toLowerCase()));
+    const subqueryAliases = new Set(parsed.subqueryAliases.map(s => s.toLowerCase()));
+    const columnAliases = new Set(parsed.columnAliases.map(a => a.toLowerCase()));
 
-    const referencedTables: { rawName: string; cleanName: string; alias?: string; schemaTable?: TableSchemaContext }[] = [];
-    const aliasMap = new Map<string, TableSchemaContext>();
+    // Categorized relations
+    const detectedPhysicalTables: string[] = [];
+    const detectedViews: string[] = [];
+    const detectedCtes: string[] = [];
+    const detectedSubqueries: string[] = Array.from(subqueryAliases);
 
-    while ((match = fromJoinRegex.exec(strippedSql)) !== null) {
-      const rawTable = match[1];
-      const rawAlias = match[2];
+    // Map for qualifier resolution (alias or relation name -> TableSchemaContext)
+    const physicalAliasMap = new Map<string, TableSchemaContext>();
+    const cteAliasMap = new Set<string>();
 
-      // Ignore subquery aliases or keywords like (SELECT ... ) AS subq
-      if (rawTable.startsWith('(') || COMMON_SQL_KEYWORDS_AND_FUNCTIONS.has(rawTable.toLowerCase())) {
-        continue;
+    // 3. Inspect every relation referenced in FROM / JOIN clauses
+    for (const rel of parsed.relations) {
+      const clean = rel.cleanName;
+      const alias = rel.alias ? rel.alias.toLowerCase() : undefined;
+
+      // Check A: Is it a CTE?
+      if (cteNames.has(clean)) {
+        if (!detectedCtes.includes(clean)) detectedCtes.push(clean);
+        cteAliasMap.add(clean);
+        if (alias) cteAliasMap.add(alias);
+        continue; // Valid! CTEs are NOT physical tables.
       }
 
-      const cleanTable = rawTable.replace(/"/g, '').toLowerCase();
-      const cleanAlias = rawAlias ? rawAlias.replace(/"/g, '').toLowerCase() : undefined;
-
-      // Match against known tables
-      let matchedTable: TableSchemaContext | undefined;
-      if (cleanTable.includes('.')) {
-        matchedTable = tableMap.get(cleanTable);
-      } else {
-        matchedTable = tableMap.get(cleanTable);
+      // Check B: Is it a subquery alias?
+      if (subqueryAliases.has(clean)) {
+        if (!detectedSubqueries.includes(clean)) detectedSubqueries.push(clean);
+        if (alias) cteAliasMap.add(alias);
+        continue; // Valid!
       }
 
-      if (!matchedTable) {
-        // Table does not exist in the introspected schema
-        invalidTables.push(rawTable);
-      } else {
-        referencedTables.push({
-          rawName: rawTable,
-          cleanName: cleanTable,
-          alias: cleanAlias,
-          schemaTable: matchedTable
-        });
-
-        if (cleanAlias && !COMMON_SQL_KEYWORDS_AND_FUNCTIONS.has(cleanAlias)) {
-          aliasMap.set(cleanAlias, matchedTable);
+      // Check C: Is it a physical table or view in knownTables?
+      const matched = tableMap.get(clean);
+      if (matched) {
+        const isView = viewSet.has(clean) || matched.tableType === 'VIEW' || (matched as any).table_type === 'VIEW' || (matched as any).type === 'VIEW';
+        if (isView) {
+          if (!detectedViews.includes(clean)) detectedViews.push(clean);
+        } else {
+          if (!detectedPhysicalTables.includes(clean)) detectedPhysicalTables.push(clean);
         }
-        // Also map table name directly as alias
-        aliasMap.set(matchedTable.tableName.toLowerCase(), matchedTable);
+
+        physicalAliasMap.set(matched.tableName.toLowerCase(), matched);
+        if (matched.schemaName) {
+          physicalAliasMap.set(`${matched.schemaName.toLowerCase()}.${matched.tableName.toLowerCase()}`, matched);
+        }
+        if (alias && !COMMON_SQL_KEYWORDS.has(alias)) {
+          physicalAliasMap.set(alias, matched);
+        }
+        continue; // Valid!
+      }
+
+      // If it is NOT a CTE, NOT a subquery alias, and NOT a known physical table/view:
+      if (!invalidTables.includes(rel.rawName)) {
+        invalidTables.push(rel.rawName);
       }
     }
 
     if (invalidTables.length > 0) {
-      const availableList = knownTables.map(t => `"${t.schemaName}"."${t.tableName}"`).join(', ');
+      const availableList = knownTables.map(t => `"${t.schemaName || 'public'}"."${t.tableName}"`).join(', ');
       return {
         isValid: false,
         invalidTables,
         invalidColumns: [],
-        details: `Invalid table(s) referenced: ${invalidTables.join(', ')}. Available tables in database: ${availableList || '(none)'}.`
+        details: `Invalid table(s) referenced: ${invalidTables.join(', ')}. Available tables in database: ${availableList || '(none)'}.`,
+        relationDetails: {
+          physicalTables: detectedPhysicalTables,
+          views: detectedViews,
+          ctes: detectedCtes,
+          subqueries: detectedSubqueries,
+          columnAliases: Array.from(columnAliases)
+        }
       };
     }
 
-    // 3. Extract qualified column references: alias.column or table.column
+    // 4. Validate qualified column references: alias.column or table.column
+    // Only check columns where qualifier is a verified PHYSICAL table or view
     const qualifiedColRegex = /\b([a-zA-Z0-9_"]+)\.([a-zA-Z0-9_"]+)\b/g;
-    while ((match = qualifiedColRegex.exec(strippedSql)) !== null) {
+    let match: RegExpExecArray | null;
+
+    while ((match = qualifiedColRegex.exec(parsed.sanitizedSql)) !== null) {
       const qualifier = match[1].replace(/"/g, '').toLowerCase();
       const colName = match[2].replace(/"/g, '').toLowerCase();
 
-      // If qualifier is a schema name matching table, skip as it was handled
+      // If qualifier is a schema name matching table, skip
       if (tableMap.has(`${qualifier}.${colName}`)) {
         continue;
       }
 
-      // If qualifier is a table or alias
-      const targetTable = aliasMap.get(qualifier);
+      // If qualifier points to a CTE or subquery:
+      // Do NOT check against physical table columns!
+      if (cteAliasMap.has(qualifier) || cteNames.has(qualifier) || subqueryAliases.has(qualifier)) {
+        continue;
+      }
+
+      // If qualifier is a physical table or physical table alias
+      const targetTable = physicalAliasMap.get(qualifier);
       if (targetTable) {
-        // Verify colName exists in targetTable.columns
         const colExists = targetTable.columns.some(c => c.name.toLowerCase() === colName);
         if (!colExists) {
-          invalidColumns.push({
-            table: `"${targetTable.schemaName}"."${targetTable.tableName}"`,
-            column: colName,
-            reason: `Column '${colName}' does not exist in table '${targetTable.tableName}'. Available columns: [${targetTable.columns.map(c => c.name).join(', ')}]`
-          });
+          // Avoid duplicate report
+          if (!invalidColumns.some(c => c.column.toLowerCase() === colName && c.table === `"${targetTable.schemaName}"."${targetTable.tableName}"`)) {
+            invalidColumns.push({
+              table: `"${targetTable.schemaName}"."${targetTable.tableName}"`,
+              column: colName,
+              reason: `Column '${colName}' does not exist in table '${targetTable.tableName}'. Available columns: [${targetTable.columns.map(c => c.name).join(', ')}]`
+            });
+          }
         }
       }
     }
 
-    // 4. If single table query, check simple unqualified columns in SELECT / WHERE / GROUP BY / ORDER BY
-    if (referencedTables.length === 1 && referencedTables[0].schemaTable) {
-      const singleTable = referencedTables[0].schemaTable;
-      const validColNames = new Set(singleTable.columns.map(c => c.name.toLowerCase()));
+    // 5. If single PHYSICAL table query (and no CTEs), verify simple unqualified columns
+    if (detectedPhysicalTables.length === 1 && detectedCtes.length === 0 && detectedViews.length === 0) {
+      const singleTable = tableMap.get(detectedPhysicalTables[0].toLowerCase());
+      if (singleTable) {
+        const validColNames = new Set(singleTable.columns.map(c => c.name.toLowerCase()));
 
-      // Extract words that might be column identifiers
-      const words = strippedSql
-        .replace(/'[^']*'/g, '') // remove literals
-        .replace(/\b\d+(?:\.\d+)?\b/g, '') // remove numbers
-        .match(/\b[a-zA-Z_][a-zA-Z0-9_]*\b/g) || [];
+        // Extract words that might be column identifiers
+        const words = parsed.sanitizedSql
+          .replace(/\b\d+(?:\.\d+)?\b/g, '') // remove numbers
+          .match(/\b[a-zA-Z_][a-zA-Z0-9_]*\b/g) || [];
 
-      for (const word of words) {
-        const lower = word.toLowerCase();
-        if (
-          COMMON_SQL_KEYWORDS_AND_FUNCTIONS.has(lower) ||
-          lower === singleTable.tableName.toLowerCase() ||
-          lower === singleTable.schemaName.toLowerCase() ||
-          (referencedTables[0].alias && lower === referencedTables[0].alias)
-        ) {
-          continue;
-        }
+        for (const word of words) {
+          const lower = word.toLowerCase();
+          if (
+            COMMON_SQL_KEYWORDS.has(lower) ||
+            lower === singleTable.tableName.toLowerCase() ||
+            lower === singleTable.schemaName.toLowerCase() ||
+            columnAliases.has(lower) ||
+            physicalAliasMap.has(lower)
+          ) {
+            continue;
+          }
 
-        // Check if word is a column
-        // We only flag if word appears in SELECT or WHERE or GROUP BY and does not match any valid column
-        // but avoid false positive on aliases defined like "AS my_alias"
-        const isAliasDefinition = new RegExp(`\\bas\\s+${word}\\b`, 'i').test(strippedSql);
-        if (isAliasDefinition) {
-          continue;
-        }
+          // Check if word is defined as an alias like "AS total_sales"
+          if (columnAliases.has(lower)) {
+            continue;
+          }
 
-        // If it looks like an identifier in a projection or filter but doesn't exist
-        if (
-          !validColNames.has(lower) &&
-          (new RegExp(`\\bselect\\b[\\s\\S]*?\\b${word}\\b`, 'i').test(strippedSql) ||
-           new RegExp(`\\bwhere\\b[\\s\\S]*?\\b${word}\\b`, 'i').test(strippedSql))
-        ) {
-          // Check if it's already recorded
-          if (!invalidColumns.some(c => c.column.toLowerCase() === lower)) {
-            invalidColumns.push({
-              table: `"${singleTable.schemaName}"."${singleTable.tableName}"`,
-              column: word,
-              reason: `Column '${word}' does not exist in table '${singleTable.tableName}'. Available columns: [${singleTable.columns.map(c => c.name).join(', ')}]`
-            });
+          // Flag only if word appears in WHERE or GROUP BY and doesn't exist
+          if (
+            !validColNames.has(lower) &&
+            (new RegExp(`\\bwhere\\b[\\s\\S]*?\\b${word}\\b`, 'i').test(parsed.sanitizedSql) ||
+             new RegExp(`\\bgroup\\s+by\\b[\\s\\S]*?\\b${word}\\b`, 'i').test(parsed.sanitizedSql))
+          ) {
+            if (!invalidColumns.some(c => c.column.toLowerCase() === lower)) {
+              invalidColumns.push({
+                table: `"${singleTable.schemaName}"."${singleTable.tableName}"`,
+                column: word,
+                reason: `Column '${word}' does not exist in table '${singleTable.tableName}'. Available columns: [${singleTable.columns.map(c => c.name).join(', ')}]`
+              });
+            }
           }
         }
       }
@@ -181,14 +213,28 @@ export class SchemaValidator {
         isValid: false,
         invalidTables: [],
         invalidColumns,
-        details: invalidColumns.map(c => c.reason).join('; ')
+        details: invalidColumns.map(c => c.reason).join('; '),
+        relationDetails: {
+          physicalTables: detectedPhysicalTables,
+          views: detectedViews,
+          ctes: detectedCtes,
+          subqueries: detectedSubqueries,
+          columnAliases: Array.from(columnAliases)
+        }
       };
     }
 
     return {
       isValid: true,
       invalidTables: [],
-      invalidColumns: []
+      invalidColumns: [],
+      relationDetails: {
+        physicalTables: detectedPhysicalTables,
+        views: detectedViews,
+        ctes: detectedCtes,
+        subqueries: detectedSubqueries,
+        columnAliases: Array.from(columnAliases)
+      }
     };
   }
 }
