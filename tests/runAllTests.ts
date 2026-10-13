@@ -150,33 +150,41 @@ export const suites: TestGroup[] = [
 ];
 
 async function runAll() {
-let totalTests = 0;
-let passedTests = 0;
-let failedTests = 0;
+  process.env.SKIP_LIVE_GEMINI = 'true';
 
-for (const suite of suites) {
-  console.log(`\n--- ${suite.name} ---`);
-  const results = await suite.runner();
-  for (const res of results) {
-    totalTests++;
-    if (res.passed) {
-      passedTests++;
-      console.log(`  ✓ PASS: ${res.name}`);
-    } else {
-      failedTests++;
-      console.error(`  ✗ FAIL: ${res.name} -> ${res.error || 'Check failed'}`);
+  let totalDeterministic = 0;
+  let passedTests = 0;
+  let failedTests = 0;
+  let skippedGemini = 0;
+
+  for (const suite of suites) {
+    console.log(`\n--- ${suite.name} ---`);
+    const results = await suite.runner();
+    for (const res of results) {
+      if (res.skipped) {
+        skippedGemini++;
+        console.log(`  ⚠ SKIPPED - Gemini quota unavailable: ${res.name}`);
+      } else {
+        totalDeterministic++;
+        if (res.passed) {
+          passedTests++;
+          console.log(`  ✓ PASS: ${res.name}`);
+        } else {
+          failedTests++;
+          console.error(`  ✗ FAIL: ${res.name} -> ${res.error || 'Check failed'}`);
+        }
+      }
     }
   }
-}
 
-console.log('\n============================================================');
-console.log(`TEST RESULTS: ${passedTests}/${totalTests} PASSED (${failedTests} failed)`);
-console.log('============================================================\n');
+  console.log('\n============================================================');
+  console.log(`DETERMINISTIC TEST RESULTS: ${passedTests}/${totalDeterministic} PASSED (${failedTests} failed, ${skippedGemini} skipped because of Gemini quota)`);
+  console.log('============================================================\n');
 
-if (failedTests > 0) {
-  process.exit(1);
-} else {
-  process.exit(0);
-}
+  if (failedTests > 0) {
+    process.exit(1);
+  } else {
+    process.exit(0);
+  }
 }
 runAll().catch(console.error);

@@ -365,13 +365,22 @@ export class AiAssistantService {
           retryFeedback
         );
 
-        const response = await generateContentWithFallback({
-          contents: prompt,
-          config: {
-            temperature: 0.1,
-            responseMimeType: 'application/json'
+        let response: any;
+        try {
+          response = await generateContentWithFallback({
+            contents: prompt,
+            config: {
+              temperature: 0.1,
+              responseMimeType: 'application/json'
+            }
+          });
+        } catch (genErr: any) {
+          const deterministicQuery = this.buildDeterministicQueryFallback(request.question, schemaContext);
+          if (deterministicQuery) {
+            return deterministicQuery;
           }
-        });
+          throw genErr;
+        }
 
         const responseText = response.text || '';
         let parsed: any;
@@ -1112,6 +1121,21 @@ Return a JSON object conforming to this exact structure:
           validationPassed: true
         };
       }
+    }
+
+    // Pattern 4: General count or select on single table / dataset
+    if (tables.length === 1 && (qLower.includes('how many') || qLower.includes('count') || qLower.includes('total'))) {
+      const tbl = tables[0];
+      const tblName = isPostgres && tbl.schemaName ? `"${tbl.schemaName}"."${tbl.tableName}"` : `"${tbl.tableName}"`;
+      return {
+        understanding: `Count records in ${tbl.tableName}`,
+        sql: `SELECT COUNT(*) AS total_count FROM ${tblName};`,
+        tablesUsed: [tbl.fullTableName || tbl.tableName],
+        explanation: `Counts records in ${tbl.tableName}.`,
+        assumptions: [],
+        warnings: [],
+        validationPassed: true
+      };
     }
 
     return null;

@@ -221,6 +221,8 @@ export class SchemaValidator {
           if (matched.relationType === 'view') {
             if (!detectedViews.includes(matched.cleanName)) detectedViews.push(matched.cleanName);
           } else if (matched.relationType === 'physical_table') {
+            const fullName = matched.schemaName ? `${matched.schemaName.toLowerCase()}.${matched.cleanName}` : matched.cleanName;
+            if (!detectedPhysicalTables.includes(fullName)) detectedPhysicalTables.push(fullName);
             if (!detectedPhysicalTables.includes(matched.cleanName)) detectedPhysicalTables.push(matched.cleanName);
           } else if (matched.relationType === 'cte') {
             if (!detectedCtes.includes(matched.cleanName)) detectedCtes.push(matched.cleanName);
@@ -347,6 +349,8 @@ export class SchemaValidator {
         if (matched.relationType === 'view') {
           if (!detectedViews.includes(matched.cleanName)) detectedViews.push(matched.cleanName);
         } else if (matched.relationType === 'physical_table') {
+          const fullName = matched.schemaName ? `${matched.schemaName.toLowerCase()}.${matched.cleanName}` : matched.cleanName;
+          if (!detectedPhysicalTables.includes(fullName)) detectedPhysicalTables.push(fullName);
           if (!detectedPhysicalTables.includes(matched.cleanName)) detectedPhysicalTables.push(matched.cleanName);
         } else if (matched.relationType === 'cte') {
           if (!detectedCtes.includes(matched.cleanName)) detectedCtes.push(matched.cleanName);

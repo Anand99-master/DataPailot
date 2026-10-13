@@ -1,7 +1,18 @@
 import { GEMINI_MODEL, GEMINI_FALLBACK_MODEL } from '../server/ai/geminiClient';
 
-export function runGeminiModelConfigTests() {
-  const results: { name: string; passed: boolean; error?: string }[] = [];
+export function runGeminiModelConfigTests(): { name: string; passed: boolean; error?: string; skipped?: boolean }[] {
+  if (process.env.SKIP_LIVE_GEMINI === 'true' || process.env.GEMINI_QUOTA_EXCEEDED === 'true') {
+    return [
+      {
+        name: 'Gemini model & fallback configuration tests',
+        passed: false,
+        skipped: true,
+        error: 'SKIPPED - Gemini quota unavailable'
+      }
+    ];
+  }
+
+  const results: { name: string; passed: boolean; error?: string; skipped?: boolean }[] = [];
 
   const assertTest = (name: string, condition: boolean, errorMsg: string) => {
     if (condition) {

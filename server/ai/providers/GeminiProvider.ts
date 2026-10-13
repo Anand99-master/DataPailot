@@ -44,6 +44,13 @@ export class GeminiProvider implements IAiProviderAdapter {
   }
 
   public async testConnection(config: AiProviderRuntimeConfig): Promise<{ success: boolean; latencyMs?: number; error?: string }> {
+    if (process.env.SKIP_LIVE_GEMINI === 'true' || process.env.GEMINI_QUOTA_EXCEEDED === 'true') {
+      return {
+        success: false,
+        latencyMs: 0,
+        error: 'SKIPPED - Gemini quota unavailable'
+      };
+    }
     const startTime = Date.now();
     try {
       const apiKey = this.getApiKey(config);
@@ -117,6 +124,10 @@ export class GeminiProvider implements IAiProviderAdapter {
   }
 
   public async generateText(config: AiProviderRuntimeConfig, params: AiGenerationParams): Promise<AiGenerationResponse> {
+    if (process.env.SKIP_LIVE_GEMINI === 'true' || process.env.GEMINI_QUOTA_EXCEEDED === 'true') {
+      throw new Error('SKIPPED - Gemini quota unavailable');
+    }
+
     const ai = this.getClient(config);
     const model = (params.model || config.model || this.capabilities.defaultModel).trim();
 
@@ -141,7 +152,6 @@ export class GeminiProvider implements IAiProviderAdapter {
       genConfig.systemInstruction = params.systemInstruction;
     }
 
-    const fallbackModel = 'gemini-3.1-flash-lite';
     try {
       const res = await ai.models.generateContent({
         model,
@@ -156,32 +166,6 @@ export class GeminiProvider implements IAiProviderAdapter {
       };
     } catch (err: any) {
       const errorStr = String(err?.message || err || '');
-      const isTransientOrQuota =
-        errorStr.includes('504') ||
-        errorStr.includes('DEADLINE_EXCEEDED') ||
-        errorStr.includes('503') ||
-        errorStr.includes('UNAVAILABLE') ||
-        errorStr.includes('429') ||
-        errorStr.includes('RESOURCE_EXHAUSTED');
-
-      if (isTransientOrQuota && model !== fallbackModel) {
-        Logger.warn(`Gemini model '${model}' failed with ${errorStr.substring(0, 100)}, attempting fallback model '${fallbackModel}'`);
-        try {
-          const fallbackRes = await ai.models.generateContent({
-            model: fallbackModel,
-            contents: formattedContents,
-            config: genConfig
-          });
-
-          return {
-            text: fallbackRes.text || '',
-            modelUsed: fallbackModel,
-            providerId: this.capabilities.id
-          };
-        } catch (fallbackErr: any) {
-          Logger.error(`Gemini fallback model '${fallbackModel}' also failed:`, fallbackErr);
-        }
-      }
 
       if (errorStr.includes('404') || errorStr.includes('NOT_FOUND')) {
         throw new Error(`Gemini model '${model}' is not available. Please select a valid model in AI Provider Settings.`);
