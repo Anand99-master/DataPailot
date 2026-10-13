@@ -77,6 +77,28 @@ export const COMMON_SQL_KEYWORDS = new Set([
 ]);
 
 export class SqlParser {
+  public static cleanIdentifier(id: string): string {
+    if (!id) return '';
+    let s = id.trim();
+    if ((s.startsWith('"') && s.endsWith('"')) ||
+        (s.startsWith('`') && s.endsWith('`')) ||
+        (s.startsWith('[') && s.endsWith(']'))) {
+      s = s.substring(1, s.length - 1);
+    }
+    return s.replace(/["`\[\]]/g, '').toLowerCase();
+  }
+
+  public static rawIdentifier(id: string): string {
+    if (!id) return '';
+    let s = id.trim();
+    if ((s.startsWith('"') && s.endsWith('"')) ||
+        (s.startsWith('`') && s.endsWith('`')) ||
+        (s.startsWith('[') && s.endsWith(']'))) {
+      s = s.substring(1, s.length - 1);
+    }
+    return s.replace(/["`\[\]]/g, '');
+  }
+
   /**
    * Strips SQL comments and preserves/masks string literals to prevent syntax false-positives
    */
@@ -486,10 +508,10 @@ export class SqlParser {
 
     // 1. Extract subquery aliases: FROM ( ... ) [AS] alias
     // Or JOIN ( ... ) [AS] alias
-    const subqueryRegex = /\)\s*(?:as\s+)?([a-zA-Z0-9_"]+)/gi;
+    const subqueryRegex = /\b(?:from|join)\s*\(\s*([\s\S]+?)\)\s*(?:as\s+)?([a-zA-Z0-9_"`\[\]]+)/gi;
     let subMatch: RegExpExecArray | null;
     while ((subMatch = subqueryRegex.exec(maskedSql)) !== null) {
-      const aliasName = subMatch[1].replace(/"/g, '').toLowerCase();
+      const aliasName = SqlParser.cleanIdentifier(subMatch[2]);
       if (!COMMON_SQL_KEYWORDS.has(aliasName)) {
         subqueryAliases.push(aliasName);
         relations.push({
@@ -502,28 +524,28 @@ export class SqlParser {
     }
 
     // 2. Extract column aliases: AS col_alias
-    const colAliasRegex = /\bas\s+([a-zA-Z0-9_"]+)\b/gi;
+    const colAliasRegex = /\bas\s+([a-zA-Z0-9_"`\[\]]+)\b/gi;
     let colMatch: RegExpExecArray | null;
     while ((colMatch = colAliasRegex.exec(maskedSql)) !== null) {
-      const alias = colMatch[1].replace(/"/g, '').toLowerCase();
+      const alias = SqlParser.cleanIdentifier(colMatch[1]);
       if (!COMMON_SQL_KEYWORDS.has(alias)) {
         columnAliases.push(alias);
       }
     }
 
     // 3. Extract FROM and JOIN relations
-    const fromJoinRegex = /\b(?:from|join)\s+([a-zA-Z0-9_".]+)(?:\s+(?:as\s+)?([a-zA-Z0-9_"]+))?/gi;
+    const fromJoinRegex = /\b(?:from|join)\s+([a-zA-Z0-9_".`\[\]]+)(?:\s+(?:as\s+)?([a-zA-Z0-9_"`\[\]]+))?/gi;
     let relMatch: RegExpExecArray | null;
     while ((relMatch = fromJoinRegex.exec(maskedSql)) !== null) {
       const rawRel = relMatch[1];
       const rawAlias = relMatch[2];
 
-      if (rawRel.startsWith('(') || COMMON_SQL_KEYWORDS.has(rawRel.toLowerCase())) {
+      if (rawRel.startsWith('(') || COMMON_SQL_KEYWORDS.has(SqlParser.cleanIdentifier(rawRel))) {
         continue;
       }
 
-      const cleanRel = rawRel.replace(/"/g, '').toLowerCase();
-      const cleanAlias = rawAlias ? rawAlias.replace(/"/g, '').toLowerCase() : undefined;
+      const cleanRel = SqlParser.cleanIdentifier(rawRel);
+      const cleanAlias = rawAlias ? SqlParser.cleanIdentifier(rawAlias) : undefined;
 
       // Classify relation type
       let type: SqlRelationType = 'physical_table';
