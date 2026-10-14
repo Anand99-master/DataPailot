@@ -399,11 +399,21 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
     } catch (err: any) {
       clearTimers();
       setPanelState('error');
-      setErrorMessage(err.message || 'Failed to generate query');
+      const errLower = String(err?.message || err || '').toLowerCase();
+      const isTimeout = errLower.includes('timeout') ||
+        errLower.includes('aborted') ||
+        errLower.includes('deadline_exceeded') ||
+        errLower.includes('took too long') ||
+        err?.code === 'AI_TIMEOUT';
+      const displayMsg = isTimeout
+        ? 'The AI request took too long. Please retry or simplify the question.'
+        : (err.message || 'Failed to generate query.');
+
+      setErrorMessage(displayMsg);
       const errAssistantMsg: AiMessage = {
         id: String(Date.now() + 1),
         role: 'assistant',
-        content: `Error: ${err.message || 'Failed to generate query.'}`,
+        content: displayMsg,
         timestamp: new Date().toISOString(),
         type: 'text'
       };

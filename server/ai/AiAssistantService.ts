@@ -11,6 +11,13 @@ import { IntentClassificationService, AiIntentType } from './IntentClassificatio
 import { UnifiedDataLayer } from '../import/UnifiedDataLayer';
 import { AiCleaningService } from './AiCleaningService';
 import { AiResponseParser } from './AiResponseParser';
+import {
+  AiTimeoutError,
+  AI_TIMEOUT_USER_MESSAGE,
+  getAiRequestTimeoutMs,
+  isAiTimeoutError,
+  isComplexAnalyticalQuestion
+} from './AiTimeoutService';
 import { ImportedDataset } from '../../src/types/import';
 
 export type AiSourceType = 'CONNECTED_DATABASE' | 'IMPORTED_DATASET';
@@ -26,6 +33,7 @@ export interface SqlGenerationRequest {
     content: string;
     sql?: string;
   }[];
+  timeoutMs?: number;
 }
 
 export interface SqlGenerationResponse {
@@ -48,6 +56,7 @@ export interface SqlGenerationResponse {
   originalSql?: string;
   repairDetails?: string;
   dialect?: string;
+  isTimeout?: boolean;
 }
 
 export interface ExplainSqlResponse {
@@ -168,6 +177,22 @@ export class AiAssistantService {
 
     lines.push(`\n💡 *You can apply and stage these remediation steps directly in the **Data Cleaning** workspace.*`);
     return lines.join('\n');
+  }
+
+  /**
+   * Helper to locate previously generated valid SQL from conversation history
+   */
+  public static findPreservedSqlFromHistory(
+    history?: Array<{ role: 'user' | 'assistant'; content: string; sql?: string }>
+  ): string | null {
+    if (!history || !Array.isArray(history)) return null;
+    for (let i = history.length - 1; i >= 0; i--) {
+      const item = history[i];
+      if (item && item.sql && typeof item.sql === 'string' && item.sql.trim()) {
+        return item.sql.trim();
+      }
+    }
+    return null;
   }
 
   /**
@@ -366,6 +391,7 @@ export class AiAssistantService {
           retryFeedback
         );
 
+        const isComplex = isComplexAnalyticalQuestion(request.question, schemaContext);
         let response: any;
         try {
           response = await generateContentWithFallback({
@@ -373,9 +399,55 @@ export class AiAssistantService {
             config: {
               temperature: 0.1,
               responseMimeType: 'application/json'
-            }
+            },
+            timeoutMs: request.timeoutMs,
+            isComplex
           });
         } catch (genErr: any) {
+          if (isAiTimeoutError(genErr)) {
+            Logger.warn('AI SQL generation timed out for imported dataset', {
+              question: request.question,
+              error: String(genErr?.message || genErr)
+            });
+
+            // Requirement 8: Preserve any valid SQL already generated before a timeout
+            const preservedSql = this.findPreservedSqlFromHistory(request.conversationHistory);
+            if (preservedSql) {
+              return {
+                understanding: request.question,
+                sql: preservedSql,
+                tablesUsed: [targetDataset.tableName],
+                explanation: AI_TIMEOUT_USER_MESSAGE,
+                assumptions: ['Preserved previously generated valid SQL from conversation history before timeout'],
+                warnings: [AI_TIMEOUT_USER_MESSAGE],
+                validationPassed: true,
+                dialect: 'sqlite',
+                isTimeout: true
+              };
+            }
+
+            const deterministicQuery = this.buildDeterministicQueryFallback(request.question, schemaContext);
+            if (deterministicQuery) {
+              return {
+                ...deterministicQuery,
+                warnings: [...deterministicQuery.warnings, AI_TIMEOUT_USER_MESSAGE],
+                isTimeout: true
+              };
+            }
+
+            return {
+              understanding: request.question,
+              sql: '',
+              tablesUsed: [],
+              explanation: AI_TIMEOUT_USER_MESSAGE,
+              assumptions: [],
+              warnings: [AI_TIMEOUT_USER_MESSAGE],
+              validationPassed: false,
+              dialect: 'sqlite',
+              isTimeout: true
+            };
+          }
+
           const deterministicQuery = this.buildDeterministicQueryFallback(request.question, schemaContext);
           if (deterministicQuery) {
             return deterministicQuery;
@@ -525,15 +597,64 @@ export class AiAssistantService {
 
       const aiStartTime = Date.now();
       let response: { text: string; modelUsed?: string };
+      const isComplex = isComplexAnalyticalQuestion(request.question, schemaContext);
       try {
         response = await generateContentWithFallback({
           contents: prompt,
           config: {
             temperature: 0.1, // low temperature for precise SQL generation
             responseMimeType: 'application/json'
-          }
+          },
+          timeoutMs: request.timeoutMs,
+          isComplex
         });
       } catch (genErr: any) {
+        if (isAiTimeoutError(genErr)) {
+          Logger.warn('AI request timed out during connected database SQL generation', {
+            question: request.question,
+            dialect: schemaContext.databaseType,
+            error: String(genErr?.message || genErr)
+          });
+
+          // Requirement 8: Preserve any valid SQL already generated before a timeout.
+          const preservedSql = this.findPreservedSqlFromHistory(request.conversationHistory);
+          if (preservedSql) {
+            return {
+              understanding: request.question,
+              sql: preservedSql,
+              tablesUsed: [],
+              explanation: AI_TIMEOUT_USER_MESSAGE,
+              assumptions: ['Preserved previously generated valid SQL from conversation history before timeout'],
+              warnings: [AI_TIMEOUT_USER_MESSAGE],
+              validationPassed: true,
+              dialect: schemaContext.databaseType,
+              isTimeout: true
+            };
+          }
+
+          // Deterministic fallback for common questions if available
+          const deterministicQuery = this.buildDeterministicQueryFallback(request.question, schemaContext);
+          if (deterministicQuery) {
+            return {
+              ...deterministicQuery,
+              warnings: [...deterministicQuery.warnings, AI_TIMEOUT_USER_MESSAGE],
+              isTimeout: true
+            };
+          }
+
+          return {
+            understanding: request.question,
+            sql: '',
+            tablesUsed: [],
+            explanation: AI_TIMEOUT_USER_MESSAGE,
+            assumptions: [],
+            warnings: [AI_TIMEOUT_USER_MESSAGE],
+            validationPassed: false,
+            dialect: schemaContext.databaseType,
+            isTimeout: true
+          };
+        }
+
         // Deterministic fallback for common questions if AI call encounters deadline/quota limit
         const deterministicQuery = this.buildDeterministicQueryFallback(request.question, schemaContext);
         if (deterministicQuery) {
@@ -645,6 +766,64 @@ export class AiAssistantService {
     throw new Error('Could not generate a valid query matching the database schema.');
   }
 
+  /**
+   * Generates SQL with an optional metadata/explanation enrichment step.
+   * If metadata generation times out or is slow, the valid SQL from step 1 is strictly preserved.
+   */
+  public static async generateSqlWithMetadata(
+    request: SqlGenerationRequest,
+    metadataStep?: (sql: string) => Promise<{ explanation?: string; assumptions?: string[]; warnings?: string[] }>
+  ): Promise<SqlGenerationResponse> {
+    const baseResult = await this.generateSql(request);
+
+    // If SQL generation failed or wasn't generated, return base result
+    if (!baseResult.validationPassed || !baseResult.sql) {
+      return baseResult;
+    }
+
+    if (!metadataStep) {
+      return baseResult;
+    }
+
+    try {
+      const isComplex = isComplexAnalyticalQuestion(request.question);
+      const timeoutMs = request.timeoutMs || getAiRequestTimeoutMs({ isComplex });
+
+      // Run metadata step with strict timeout
+      let timer: NodeJS.Timeout | null = null;
+      const metadataResult = await Promise.race([
+        metadataStep(baseResult.sql),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new AiTimeoutError(AI_TIMEOUT_USER_MESSAGE)), timeoutMs);
+        })
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+
+      return {
+        ...baseResult,
+        explanation: metadataResult.explanation || baseResult.explanation,
+        assumptions: metadataResult.assumptions || baseResult.assumptions,
+        warnings: [...baseResult.warnings, ...(metadataResult.warnings || [])]
+      };
+    } catch (metaErr: any) {
+      if (isAiTimeoutError(metaErr)) {
+        Logger.warn('Metadata generation timed out; preserving valid SQL', {
+          sql: baseResult.sql,
+          error: String(metaErr?.message || metaErr)
+        });
+        return {
+          ...baseResult,
+          // Preserves valid SQL!
+          explanation: AI_TIMEOUT_USER_MESSAGE,
+          warnings: [...baseResult.warnings, AI_TIMEOUT_USER_MESSAGE],
+          isTimeout: true
+        };
+      }
+      return baseResult;
+    }
+  }
+
   public static async generateDataQualityRecommendations(summary: any): Promise<string> {
     if (!AiProviderService.isConfigured()) {
       throw new Error('AI service is not configured.');
@@ -709,13 +888,29 @@ Return a JSON object conforming to this exact structure:
 }
 `;
 
-    const response = await generateContentWithFallback({
-      contents: prompt,
-      config: {
-        temperature: 0.2,
-        responseMimeType: 'application/json'
+    let response: any;
+    try {
+      response = await generateContentWithFallback({
+        contents: prompt,
+        config: {
+          temperature: 0.2,
+          responseMimeType: 'application/json'
+        }
+      });
+    } catch (err: any) {
+      if (isAiTimeoutError(err)) {
+        return {
+          simpleExplanation: AI_TIMEOUT_USER_MESSAGE,
+          technicalExplanation: `The SQL query was preserved. (Explanation timed out. Please retry or simplify the question.)`,
+          tablesUsed: [],
+          joins: [],
+          filters: [],
+          aggregations: [],
+          sortingAndGrouping: []
+        };
       }
-    });
+      throw err;
+    }
 
     const parseResult = AiResponseParser.parseGenericJson(response.text || '{}', {
       simpleExplanation: 'This query extracts data from the database.',
@@ -789,13 +984,26 @@ Return a JSON object conforming to this exact structure:
 }
 `;
 
-    const response = await generateContentWithFallback({
-      contents: prompt,
-      config: {
-        temperature: 0.1,
-        responseMimeType: 'application/json'
+    let response: any;
+    try {
+      response = await generateContentWithFallback({
+        contents: prompt,
+        config: {
+          temperature: 0.1,
+          responseMimeType: 'application/json'
+        }
+      });
+    } catch (err: any) {
+      if (isAiTimeoutError(err)) {
+        return {
+          summary: AI_TIMEOUT_USER_MESSAGE,
+          keyInsights: [],
+          dataTrends: [],
+          rowCount
+        };
       }
-    });
+      throw err;
+    }
 
     const parseResult = AiResponseParser.parseGenericJson(response.text || '{}', {
       summary: `Returned ${rowCount} rows in ${executionTimeMs}ms.`,
@@ -911,13 +1119,30 @@ Return a JSON object conforming to this exact structure:
 }
 `;
 
-    const response = await generateContentWithFallback({
-      contents: prompt,
-      config: {
-        temperature: 0.1,
-        responseMimeType: 'application/json'
+    let response: any;
+    try {
+      response = await generateContentWithFallback({
+        contents: prompt,
+        config: {
+          temperature: 0.1,
+          responseMimeType: 'application/json'
+        }
+      });
+    } catch (err: any) {
+      if (isAiTimeoutError(err)) {
+        return {
+          originalSql: failedSql,
+          errorMessage,
+          suggestedSql: failedSql,
+          explanation: AI_TIMEOUT_USER_MESSAGE,
+          tablesUsed: [],
+          assumptions: [],
+          warnings: [AI_TIMEOUT_USER_MESSAGE],
+          validationPassed: false
+        };
       }
-    });
+      throw err;
+    }
 
     const responseText = (response.text || '').trim();
     let rawSuggestedSql = '';

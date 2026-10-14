@@ -8,6 +8,7 @@ import {
   AiModelInfo,
   AiProviderRuntimeConfig
 } from './IAiProviderAdapter';
+import { getAiRequestTimeoutMs, isAiTimeoutError, AiTimeoutError, AI_TIMEOUT_USER_MESSAGE } from '../AiTimeoutService';
 
 export class GeminiProvider implements IAiProviderAdapter {
   public readonly capabilities: AiProviderCapabilities = {
@@ -27,15 +28,16 @@ export class GeminiProvider implements IAiProviderAdapter {
     return '';
   }
 
-  private getClient(config: AiProviderRuntimeConfig): GoogleGenAI {
+  private getClient(config: AiProviderRuntimeConfig, timeoutMs?: number): GoogleGenAI {
     const apiKey = this.getApiKey(config);
     if (!apiKey) {
       throw new Error('Gemini API key is required. Please set API key in AI Provider Settings or GEMINI_API_KEY env secret.');
     }
+    const effectiveTimeout = timeoutMs || getAiRequestTimeoutMs();
     return new GoogleGenAI({
       apiKey,
       httpOptions: {
-        timeout: 10000,
+        timeout: effectiveTimeout,
         headers: {
           'User-Agent': 'aistudio-build'
         }
@@ -128,7 +130,8 @@ export class GeminiProvider implements IAiProviderAdapter {
       throw new Error('SKIPPED - Gemini quota unavailable');
     }
 
-    const ai = this.getClient(config);
+    const timeoutMs = params.timeoutMs || getAiRequestTimeoutMs({ isComplex: params.isComplex });
+    const ai = this.getClient(config, timeoutMs);
     const model = (params.model || config.model || this.capabilities.defaultModel).trim();
 
     let formattedContents: any;
@@ -165,6 +168,15 @@ export class GeminiProvider implements IAiProviderAdapter {
         providerId: this.capabilities.id
       };
     } catch (err: any) {
+      if (isAiTimeoutError(err)) {
+        Logger.error('Gemini request timed out', {
+          model,
+          timeoutMs,
+          error: String(err?.message || err)
+        });
+        throw new AiTimeoutError(AI_TIMEOUT_USER_MESSAGE);
+      }
+
       const errorStr = String(err?.message || err || '');
 
       if (errorStr.includes('404') || errorStr.includes('NOT_FOUND')) {
@@ -172,9 +184,6 @@ export class GeminiProvider implements IAiProviderAdapter {
       }
       if (errorStr.includes('401') || errorStr.includes('API_KEY_INVALID')) {
         throw new Error('Invalid Gemini API key. Please update key in AI Provider Settings.');
-      }
-      if (errorStr.includes('DEADLINE_EXCEEDED') || errorStr.includes('504')) {
-        throw new Error('Gemini API request timed out (DEADLINE_EXCEEDED). Please retry your question or switch model in AI Provider Settings.');
       }
       if (errorStr.includes('RESOURCE_EXHAUSTED') || errorStr.includes('429')) {
         throw new Error('Gemini quota or rate limit exceeded. Please wait a moment and retry, or configure an alternative AI provider.');

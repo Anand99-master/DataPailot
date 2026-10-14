@@ -35,6 +35,8 @@ export async function generateContentWithFallback(
     contents: string | any[];
     config?: any;
     model?: string;
+    timeoutMs?: number;
+    isComplex?: boolean;
   }
 ) {
   const currentProvider = AiProviderService.getSanitizedConfig().providerId;
@@ -47,7 +49,9 @@ export async function generateContentWithFallback(
     temperature: params.config?.temperature,
     responseMimeType: params.config?.responseMimeType,
     systemInstruction: params.config?.systemInstruction,
-    model: params.model
+    model: params.model,
+    timeoutMs: params.timeoutMs,
+    isComplex: params.isComplex
   });
 
   return {

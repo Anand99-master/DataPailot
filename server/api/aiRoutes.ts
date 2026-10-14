@@ -5,6 +5,7 @@ import { getSessionId } from './connectionRoutes';
 import { ApiResponse } from '../utils/apiResponse';
 import { Logger } from '../utils/logger';
 import { AuditLogger } from '../utils/auditLogger';
+import { isAiTimeoutError, AI_TIMEOUT_USER_MESSAGE } from '../ai/AiTimeoutService';
 
 export const aiRoutes = Router();
 
@@ -205,6 +206,10 @@ aiRoutes.post('/ai/generate-sql', async (req: Request, res: Response) => {
       details: { error: err.message }
     });
     Logger.error('AI SQL generation failed', err, { sessionId, durationMs });
+    if (isAiTimeoutError(err)) {
+      ApiResponse.error(res, 408, 'AI_TIMEOUT', AI_TIMEOUT_USER_MESSAGE);
+      return;
+    }
     ApiResponse.error(res, 400, 'AI_GENERATION_FAILED', err.message || 'Failed to generate SQL with AI.');
   }
 });

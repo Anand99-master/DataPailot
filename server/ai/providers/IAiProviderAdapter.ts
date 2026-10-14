@@ -14,6 +14,8 @@ export interface AiGenerationParams {
   temperature?: number;
   responseMimeType?: 'application/json' | 'text/plain';
   model?: string;
+  timeoutMs?: number;
+  isComplex?: boolean;
 }
 
 export interface AiGenerationResponse {

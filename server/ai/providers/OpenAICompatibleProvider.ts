@@ -7,6 +7,7 @@ import {
   AiProviderRuntimeConfig
 } from './IAiProviderAdapter';
 import { Logger } from '../../utils/logger';
+import { getAiRequestTimeoutMs, isAiTimeoutError, AiTimeoutError, AI_TIMEOUT_USER_MESSAGE } from '../AiTimeoutService';
 
 export class OpenAICompatibleProvider implements IAiProviderAdapter {
   public readonly capabilities: AiProviderCapabilities;
@@ -175,7 +176,7 @@ export class OpenAICompatibleProvider implements IAiProviderAdapter {
       requestBody.response_format = { type: 'json_object' };
     }
 
-    const timeoutMs = Number(process.env.AI_REQUEST_TIMEOUT_MS) || 30000;
+    const timeoutMs = params.timeoutMs || getAiRequestTimeoutMs({ isComplex: params.isComplex });
 
     let response: Response;
     try {
@@ -186,13 +187,13 @@ export class OpenAICompatibleProvider implements IAiProviderAdapter {
         signal: AbortSignal.timeout(timeoutMs)
       });
     } catch (err: any) {
-      if (err?.name === 'TimeoutError' || err?.name === 'AbortError' || err?.message?.includes('timeout') || err?.message?.includes('aborted')) {
+      if (isAiTimeoutError(err)) {
         Logger.error(`${this.capabilities.name} request timed out`, {
           provider: this.capabilities.id,
           model,
           timeoutMs
         });
-        throw new Error(`${this.capabilities.name} request timed out after ${Math.round(timeoutMs / 1000)} seconds. Check provider latency or choose a faster model.`);
+        throw new AiTimeoutError(AI_TIMEOUT_USER_MESSAGE);
       }
       throw err;
     }
@@ -214,8 +215,8 @@ export class OpenAICompatibleProvider implements IAiProviderAdapter {
           signal: AbortSignal.timeout(timeoutMs)
         });
       } catch (retryErr: any) {
-        if (retryErr?.name === 'TimeoutError' || retryErr?.name === 'AbortError') {
-          throw new Error(`${this.capabilities.name} request timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
+        if (isAiTimeoutError(retryErr)) {
+          throw new AiTimeoutError(AI_TIMEOUT_USER_MESSAGE);
         }
         throw retryErr;
       }
