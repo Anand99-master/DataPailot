@@ -3,6 +3,7 @@ import { getGeminiClient, isGeminiConfigured, generateContentWithFallback } from
 import { DataQualityService } from '../services/DataQualityService';
 import { DataCleaningService } from '../services/DataCleaningService';
 import { UnifiedDataLayer } from '../import/UnifiedDataLayer';
+import { AiResponseParser } from './AiResponseParser';
 import { ImportedDataset, DataProfile, QualityIssue } from '../../src/types/import';
 import { TransformStep, TransformType } from '../../src/types/cleaning';
 import {
@@ -355,16 +356,9 @@ Output strictly valid JSON matching the requested schema.`;
     });
 
     const responseText = response.text || '';
-    let parsed: any;
-    try {
-      parsed = JSON.parse(responseText);
-    } catch {
-      // Clean possible markdown code fences
-      const cleaned = responseText.replace(/```json\n?|\n?```/g, '').trim();
-      parsed = JSON.parse(cleaned);
-    }
-
-    const rawList = Array.isArray(parsed) ? parsed : parsed.recommendations || [];
+    const parseResult = AiResponseParser.parseGenericJson(responseText, {});
+    const parsed: any = parseResult.data || {};
+    const rawList = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.recommendations) ? parsed.recommendations : []);
     return rawList.map((item: any, idx: number) => this.normalizeRawAiRecommendation(dataset.datasetId, item, idx));
   }
 

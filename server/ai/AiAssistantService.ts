@@ -10,6 +10,7 @@ import { Logger } from '../utils/logger';
 import { IntentClassificationService, AiIntentType } from './IntentClassificationService';
 import { UnifiedDataLayer } from '../import/UnifiedDataLayer';
 import { AiCleaningService } from './AiCleaningService';
+import { AiResponseParser } from './AiResponseParser';
 import { ImportedDataset } from '../../src/types/import';
 
 export type AiSourceType = 'CONNECTED_DATABASE' | 'IMPORTED_DATASET';
@@ -383,13 +384,11 @@ export class AiAssistantService {
         }
 
         const responseText = response.text || '';
-        let parsed: any;
-        try {
-          parsed = JSON.parse(responseText);
-        } catch {
-          const cleaned = responseText.replace(/```json/gi, '').replace(/```/g, '').trim();
-          parsed = JSON.parse(cleaned);
-        }
+        const parseResult = AiResponseParser.parseSqlResponse(responseText, {
+          question: request.question,
+          defaultDialect: 'SQLite'
+        });
+        const parsed = parseResult.data;
 
         if (parsed.clarificationNeeded) {
           return {
@@ -415,7 +414,9 @@ export class AiAssistantService {
             tablesUsed: [],
             explanation: parsed.explanation || 'Cannot formulate query with available dataset columns.',
             assumptions: parsed.assumptions || [],
-            warnings: parsed.warnings || ['The dataset does not contain the required fields.'],
+            warnings: parsed.warnings && parsed.warnings.length > 0
+              ? parsed.warnings
+              : ['The dataset does not contain the required fields.'],
             validationPassed: false
           };
         }
@@ -553,31 +554,11 @@ export class AiAssistantService {
       });
 
       const responseText = (response.text || '').trim();
-      let parsed: any;
-      try {
-        parsed = JSON.parse(responseText);
-      } catch {
-        // Fallback cleanup: match json code block or curly braces
-        const jsonMatch = responseText.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
-        if (jsonMatch && jsonMatch[1]) {
-          try {
-            parsed = JSON.parse(jsonMatch[1].trim());
-          } catch {}
-        }
-        if (!parsed) {
-          const firstBrace = responseText.indexOf('{');
-          const lastBrace = responseText.lastIndexOf('}');
-          if (firstBrace !== -1 && lastBrace > firstBrace) {
-            try {
-              parsed = JSON.parse(responseText.substring(firstBrace, lastBrace + 1));
-            } catch {}
-          }
-        }
-        if (!parsed) {
-          const cleaned = responseText.replace(/```json/gi, '').replace(/```/g, '').trim();
-          parsed = JSON.parse(cleaned);
-        }
-      }
+      const parseResult = AiResponseParser.parseSqlResponse(responseText, {
+        question: request.question,
+        defaultDialect: schemaContext.databaseType
+      });
+      const parsed = parseResult.data;
 
       // Check if clarification is needed
       if (parsed.clarificationNeeded) {
@@ -736,20 +717,25 @@ Return a JSON object conforming to this exact structure:
       }
     });
 
-    try {
-      const parsed = JSON.parse(response.text || '{}');
-      return {
-        simpleExplanation: parsed.simpleExplanation || 'This query extracts data from the database.',
-        technicalExplanation: parsed.technicalExplanation || 'Standard read-only query execution for the connected database.',
-        tablesUsed: Array.isArray(parsed.tablesUsed) ? parsed.tablesUsed : [],
-        joins: Array.isArray(parsed.joins) ? parsed.joins : [],
-        filters: Array.isArray(parsed.filters) ? parsed.filters : [],
-        aggregations: Array.isArray(parsed.aggregations) ? parsed.aggregations : [],
-        sortingAndGrouping: Array.isArray(parsed.sortingAndGrouping) ? parsed.sortingAndGrouping : []
-      };
-    } catch {
-      throw new Error('Failed to parse explanation from AI.');
-    }
+    const parseResult = AiResponseParser.parseGenericJson(response.text || '{}', {
+      simpleExplanation: 'This query extracts data from the database.',
+      technicalExplanation: 'Standard read-only query execution for the connected database.',
+      tablesUsed: [],
+      joins: [],
+      filters: [],
+      aggregations: [],
+      sortingAndGrouping: []
+    });
+    const parsed: any = parseResult.data || {};
+    return {
+      simpleExplanation: parsed.simpleExplanation || 'This query extracts data from the database.',
+      technicalExplanation: parsed.technicalExplanation || 'Standard read-only query execution for the connected database.',
+      tablesUsed: Array.isArray(parsed.tablesUsed) ? parsed.tablesUsed : [],
+      joins: Array.isArray(parsed.joins) ? parsed.joins : [],
+      filters: Array.isArray(parsed.filters) ? parsed.filters : [],
+      aggregations: Array.isArray(parsed.aggregations) ? parsed.aggregations : [],
+      sortingAndGrouping: Array.isArray(parsed.sortingAndGrouping) ? parsed.sortingAndGrouping : []
+    };
   }
 
   /**
@@ -811,17 +797,18 @@ Return a JSON object conforming to this exact structure:
       }
     });
 
-    try {
-      const parsed = JSON.parse(response.text || '{}');
-      return {
-        summary: parsed.summary || `Returned ${rowCount} rows in ${executionTimeMs}ms.`,
-        keyInsights: Array.isArray(parsed.keyInsights) ? parsed.keyInsights : [],
-        dataTrends: Array.isArray(parsed.dataTrends) ? parsed.dataTrends : [],
-        rowCount
-      };
-    } catch {
-      throw new Error('Failed to parse results explanation from AI.');
-    }
+    const parseResult = AiResponseParser.parseGenericJson(response.text || '{}', {
+      summary: `Returned ${rowCount} rows in ${executionTimeMs}ms.`,
+      keyInsights: [],
+      dataTrends: []
+    });
+    const parsed: any = parseResult.data || {};
+    return {
+      summary: parsed.summary || `Returned ${rowCount} rows in ${executionTimeMs}ms.`,
+      keyInsights: Array.isArray(parsed.keyInsights) ? parsed.keyInsights : [],
+      dataTrends: Array.isArray(parsed.dataTrends) ? parsed.dataTrends : [],
+      rowCount
+    };
   }
 
   /**
@@ -932,38 +919,68 @@ Return a JSON object conforming to this exact structure:
       }
     });
 
-    try {
-      const parsed = JSON.parse(response.text || '{}');
-      const rawSuggestedSql = (parsed.suggestedSql || '').trim();
+    const responseText = (response.text || '').trim();
+    let rawSuggestedSql = '';
+    let parsedExplanation = 'Corrected SQL based on database schema and dialect rules.';
+    let parsedTables: string[] = [];
+    let parsedAssumptions: string[] = [];
+    let parsedWarnings: string[] = [];
 
-      // Pass suggested SQL through SqlValidationPipeline with autoRepair enabled
-      const pipelineRes = SqlValidationPipeline.validateAndRepair(
-        rawSuggestedSql,
-        dialect,
-        schemaTables,
-        { autoRepair: true }
-      );
-
-      const warnings = Array.isArray(parsed.warnings) ? [...parsed.warnings, ...pipelineRes.warnings] : pipelineRes.warnings;
-      if (!pipelineRes.isValid && pipelineRes.errors.length > 0) {
-        warnings.push(...pipelineRes.errors);
+    const parseResult = AiResponseParser.parseGenericJson(responseText, {});
+    if (parseResult.success && parseResult.data && typeof parseResult.data === 'object') {
+      const p: any = parseResult.data;
+      rawSuggestedSql = (p.suggestedSql || p.sql || '').trim();
+      parsedExplanation = p.explanation || parsedExplanation;
+      parsedTables = Array.isArray(p.tablesUsed) ? p.tablesUsed : [];
+      parsedAssumptions = Array.isArray(p.assumptions) ? p.assumptions : [];
+      parsedWarnings = Array.isArray(p.warnings) ? p.warnings : [];
+    } else {
+      // Deterministic SQL extraction fallback if surrounding JSON was malformed
+      const extracted = AiResponseParser.extractSqlFromText(responseText);
+      if (extracted) {
+        rawSuggestedSql = extracted;
+        parsedWarnings = [AiResponseParser.PRESERVED_SQL_USER_MESSAGE];
       }
+    }
 
+    if (!rawSuggestedSql) {
       return {
         originalSql: failedSql,
         errorMessage,
-        suggestedSql: pipelineRes.sql,
-        explanation: parsed.explanation || 'Corrected SQL based on database schema and dialect rules.',
-        tablesUsed: pipelineRes.relations.physicalTables.length > 0 ? pipelineRes.relations.physicalTables : (Array.isArray(parsed.tablesUsed) ? parsed.tablesUsed : []),
-        assumptions: Array.isArray(parsed.assumptions) ? parsed.assumptions : [],
-        warnings,
-        validationPassed: pipelineRes.isValid,
-        wasRepaired: pipelineRes.wasRepaired,
-        repairDetails: pipelineRes.repairDetails
+        suggestedSql: failedSql,
+        explanation: 'Could not automatically generate a valid fix from AI response. Please refine the query manually.',
+        tablesUsed: [],
+        assumptions: [],
+        warnings: [AiResponseParser.INVALID_FORMAT_USER_MESSAGE],
+        validationPassed: false
       };
-    } catch {
-      throw new Error('Failed to generate fix for the query.');
     }
+
+    // Pass suggested SQL through SqlValidationPipeline with autoRepair enabled
+    const pipelineRes = SqlValidationPipeline.validateAndRepair(
+      rawSuggestedSql,
+      dialect,
+      schemaTables,
+      { autoRepair: true }
+    );
+
+    const warnings = [...parsedWarnings, ...pipelineRes.warnings];
+    if (!pipelineRes.isValid && pipelineRes.errors.length > 0) {
+      warnings.push(...pipelineRes.errors);
+    }
+
+    return {
+      originalSql: failedSql,
+      errorMessage,
+      suggestedSql: pipelineRes.sql,
+      explanation: parsedExplanation,
+      tablesUsed: pipelineRes.relations.physicalTables.length > 0 ? pipelineRes.relations.physicalTables : parsedTables,
+      assumptions: parsedAssumptions,
+      warnings,
+      validationPassed: pipelineRes.isValid,
+      wasRepaired: pipelineRes.wasRepaired,
+      repairDetails: pipelineRes.repairDetails
+    };
   }
 
   /**
@@ -1225,12 +1242,11 @@ Return JSON adhering to this exact format:
         }
       });
       const responseText = response.text || '';
-      const jsonMatch = responseText.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) {
+      const parseResult = AiResponseParser.parseGenericJson(responseText, null);
+      if (!parseResult.success || !parseResult.data) {
         return this.generateDeterministicDashboardPlan(prompt, schemaContext);
       }
-
-      const parsed = JSON.parse(jsonMatch[0]);
+      const parsed = parseResult.data;
       const validWidgets = [];
 
       for (const w of parsed.widgets || []) {

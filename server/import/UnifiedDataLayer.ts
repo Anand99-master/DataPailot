@@ -113,8 +113,8 @@ export class UnifiedDataLayer {
     const jobManager = PerformanceJobManager.getInstance();
 
     const isCancelled = () => {
-      if (params.cancellationToken?.isCancelled()) return true;
-      if (params.jobId && jobManager.isCancelled(params.jobId)) return true;
+      if (params?.cancellationToken?.isCancelled()) return true;
+      if (params?.jobId && jobManager.isCancelled(params.jobId)) return true;
       return false;
     };
 
