@@ -122,8 +122,14 @@ export class UnifiedDataLayer {
       throw new Error('Dataset import was cancelled.');
     }
 
+    // Generate sanitized unique display name
+    const rawDisplayName = params.sourceName || params.selectedSheet || 'dataset';
+    const cleanDisplayName = ImportSecurity.sanitizeDatasetName(rawDisplayName);
+    const existingDisplayNames = Array.from(store.datasets.values()).map(d => d.name);
+    const finalDisplayName = ImportSecurity.getCollisionFreeDatasetName(cleanDisplayName, existingDisplayNames);
+
     // Generate unique SQL table name
-    const baseTableName = ImportSecurity.toSafeSqlTableName(params.sourceName);
+    const baseTableName = ImportSecurity.toSafeSqlTableName(finalDisplayName);
     let tableName = baseTableName;
     let counter = 1;
     while (store.tableToDatasetMap.has(tableName)) {
@@ -229,12 +235,12 @@ export class UnifiedDataLayer {
       workspaceId: params.workspaceId,
       projectId: params.projectId,
       sourceType: params.sourceType || 'FILE',
-      sourceName: params.sourceName,
+      sourceName: cleanDisplayName,
       fileType: params.fileType,
       rowCount: params.rows.length,
       columns: params.columns,
       schema: 'imported',
-      name: params.sourceName,
+      name: finalDisplayName,
       tableName,
       previewRows,
       importTimestamp: new Date().toISOString(),
@@ -626,6 +632,8 @@ export class UnifiedDataLayer {
     return Array.from(store.datasets.values()).map(ds => ({
       schema: 'imported',
       name: ds.tableName,
+      displayName: ds.name || ds.tableName,
+      datasetId: ds.datasetId,
       type: 'TABLE',
       approximateRowCount: ds.rowCount
     }));

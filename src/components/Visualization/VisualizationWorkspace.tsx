@@ -1081,7 +1081,7 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
                   ))}
                 </select>
               ) : (
-                <span className="font-mono text-emerald-300 font-semibold">{currentDataset.tableName}</span>
+                <span className="font-mono text-emerald-300 font-semibold">{currentDataset.name || currentDataset.tableName}</span>
               )}
 
               <span className="text-slate-600">•</span>

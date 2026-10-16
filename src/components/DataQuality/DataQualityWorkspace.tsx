@@ -1384,7 +1384,7 @@ export const DataQualityWorkspace: React.FC<DataQualityWorkspaceProps> = ({
                 <h2 className="text-sm sm:text-base font-bold text-white flex items-center space-x-2 truncate">
                   <span className="shrink-0">Data Quality</span>
                   <span className="text-slate-600 shrink-0">/</span>
-                  <span className="text-emerald-400 font-mono text-xs sm:text-sm truncate">{selectedTable?.name || 'No Source Selected'}</span>
+                  <span className="text-emerald-400 font-mono text-xs sm:text-sm truncate">{dataset?.name || selectedTable?.name || 'No Source Selected'}</span>
                 </h2>
                 <p className="text-[11px] text-slate-400 leading-none mt-0.5 hidden sm:block truncate">
                   Automated semantic profiling, consistency checking, and business rule validation.

@@ -29,21 +29,11 @@ export class ExcelParser {
   }
 
   /**
-   * Parses a selected worksheet from an Excel workbook buffer
+   * Reads an Excel workbook buffer once with formula safety
    */
-  public static parse(
-    buffer: Buffer,
-    options: {
-      sheetName?: string;
-      maxRows?: number;
-      previewOnly?: boolean;
-    } = {}
-  ): ParsedExcelResult {
-    const warnings: string[] = [];
-
-    let workbook: XLSX.WorkBook;
+  public static readWorkbook(buffer: Buffer): XLSX.WorkBook {
     try {
-      workbook = XLSX.read(buffer, {
+      return XLSX.read(buffer, {
         type: 'buffer',
         cellDates: true,    // Convert date cells to Date objects
         cellFormula: false,  // Do NOT execute formulas; treat cell values as data only
@@ -53,16 +43,26 @@ export class ExcelParser {
     } catch (err: any) {
       throw new Error(`Invalid or corrupted Excel file: ${err.message}`);
     }
+  }
 
+  /**
+   * Parses a specific sheet from an already parsed workbook without duplicate allocations
+   */
+  public static parseSheetFromWorkbook(
+    workbook: XLSX.WorkBook,
+    sheetName: string,
+    options: {
+      maxRows?: number;
+      previewOnly?: boolean;
+    } = {}
+  ): ParsedExcelResult {
+    const warnings: string[] = [];
     const sheetNames = workbook.SheetNames || [];
     if (sheetNames.length === 0) {
       throw new Error('Excel workbook contains no worksheets.');
     }
 
-    const selectedSheet = options.sheetName && sheetNames.includes(options.sheetName)
-      ? options.sheetName
-      : sheetNames[0];
-
+    const selectedSheet = sheetNames.includes(sheetName) ? sheetName : sheetNames[0];
     const worksheet = workbook.Sheets[selectedSheet];
     if (!worksheet) {
       throw new Error(`Worksheet '${selectedSheet}' not found in workbook.`);
@@ -76,7 +76,7 @@ export class ExcelParser {
       blankrows: false
     });
 
-    if (rawData.length === 0) {
+    if (!rawData || rawData.length === 0) {
       throw new Error(`Worksheet '${selectedSheet}' is empty.`);
     }
 
@@ -112,14 +112,12 @@ export class ExcelParser {
         if (val === undefined || val === null) {
           rowObj[colName] = null;
         } else if (val instanceof Date) {
-          // Format ISO date
           rowObj[colName] = val.toISOString().slice(0, 10);
         } else if (typeof val === 'number') {
           rowObj[colName] = val;
         } else if (typeof val === 'boolean') {
           rowObj[colName] = val;
         } else {
-          // Coerce string
           const coerced = CsvParser.coerceValue(String(val));
           rowObj[colName] = coerced;
         }
@@ -152,4 +150,28 @@ export class ExcelParser {
       warnings
     };
   }
+
+  /**
+   * Parses a selected worksheet from an Excel workbook buffer
+   */
+  public static parse(
+    buffer: Buffer,
+    options: {
+      sheetName?: string;
+      maxRows?: number;
+      previewOnly?: boolean;
+    } = {}
+  ): ParsedExcelResult {
+    const workbook = this.readWorkbook(buffer);
+    const sheetNames = workbook.SheetNames || [];
+    if (sheetNames.length === 0) {
+      throw new Error('Excel workbook contains no worksheets.');
+    }
+    const targetSheet = options.sheetName && sheetNames.includes(options.sheetName)
+      ? options.sheetName
+      : sheetNames[0];
+
+    return this.parseSheetFromWorkbook(workbook, targetSheet, options);
+  }
 }
+

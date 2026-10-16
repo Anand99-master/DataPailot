@@ -102,6 +102,11 @@ importRoutes.post('/validate-and-preview', async (req: Request, res: Response) =
       warnings = parsed.warnings;
     }
 
+    const effectiveSheet = selectedSheet || (sheets && sheets[0]);
+    const suggestedDatasetName = fileType === 'XLSX' && effectiveSheet
+      ? ImportSecurity.sanitizeDatasetName(effectiveSheet)
+      : sanitizedFileName.replace(/\.[^/.]+$/, '');
+
     res.json({
       success: true,
       isValid: true,
@@ -111,7 +116,8 @@ importRoutes.post('/validate-and-preview', async (req: Request, res: Response) =
       rowCount: totalRows,
       columnCount: columns.length,
       sheets,
-      selectedSheet: selectedSheet || (sheets && sheets[0]),
+      selectedSheet: effectiveSheet,
+      suggestedDatasetName,
       columns,
       previewRows,
       warnings
@@ -161,7 +167,10 @@ importRoutes.post('/confirm', requireAuth, requirePermission('dataset.create'), 
       return;
     }
 
-    const name = datasetName?.trim() || ImportSecurity.sanitizeFileName(fileName);
+    const defaultName = (effectiveType === 'XLSX' && selectedSheet)
+      ? ImportSecurity.sanitizeDatasetName(selectedSheet)
+      : ImportSecurity.sanitizeFileName(fileName);
+    const name = datasetName?.trim() ? ImportSecurity.sanitizeDatasetName(datasetName.trim()) : defaultName;
 
     let parsedRows: Record<string, unknown>[] = [];
     let columns: any[] = [];
@@ -210,6 +219,176 @@ importRoutes.post('/confirm', requireAuth, requirePermission('dataset.create'), 
   } catch (err: any) {
     Logger.error('Dataset confirmation failed', err);
     ApiResponse.error(res, 500, 'IMPORT_FAILED', err.message || 'Failed to import dataset.');
+  }
+});
+
+/**
+ * POST /api/import/confirm-all
+ * Batch imports all selected or valid worksheets from an Excel workbook in one operation
+ */
+importRoutes.post('/confirm-all', requireAuth, requirePermission('dataset.create'), async (req: Request, res: Response) => {
+  try {
+    const {
+      fileName,
+      contentText,
+      contentBase64,
+      selectedSheets,
+      customNames
+    } = req.body;
+
+    if (!fileName) {
+      ApiResponse.error(res, 400, 'MISSING_FILE_NAME', 'File name is required.');
+      return;
+    }
+
+    let buffer: Buffer | null = null;
+    if (contentBase64) {
+      buffer = Buffer.from(contentBase64, 'base64');
+    } else if (contentText) {
+      buffer = Buffer.from(contentText, 'utf8');
+    }
+
+    if (!buffer || buffer.length === 0) {
+      ApiResponse.error(res, 400, 'EMPTY_FILE', 'File content is empty.');
+      return;
+    }
+
+    const extCheck = ImportSecurity.validateExtension(fileName);
+    if (!extCheck.isValid || extCheck.fileType !== 'XLSX') {
+      ApiResponse.error(res, 400, 'INVALID_FILE_TYPE', 'Import all worksheets is only supported for Excel (.xlsx/.xls) files.');
+      return;
+    }
+
+    const storeKey = getSessionDatasetStoreKey(req, res);
+    const workspaceId = getEffectiveWorkspaceId(req);
+
+    // Read workbook once safely
+    const workbook = ExcelParser.readWorkbook(buffer);
+    const allSheets = workbook.SheetNames || [];
+    if (allSheets.length === 0) {
+      ApiResponse.error(res, 400, 'NO_SHEETS', 'Excel workbook contains no worksheets.');
+      return;
+    }
+
+    const targetSheets: string[] = Array.isArray(selectedSheets) && selectedSheets.length > 0
+      ? selectedSheets.filter((s: string) => allSheets.includes(s))
+      : allSheets;
+
+    const results: Array<{
+      sheetName: string;
+      datasetName: string;
+      status: 'success' | 'failed' | 'skipped';
+      datasetId?: string;
+      tableName?: string;
+      rowCount?: number;
+      columnCount?: number;
+      error?: string;
+      reason?: string;
+      dataset?: any;
+    }> = [];
+
+    const successfulDatasets: any[] = [];
+
+    for (const sheetName of targetSheets) {
+      const customName = customNames && typeof customNames === 'object' ? customNames[sheetName] : undefined;
+      const displayName = customName && typeof customName === 'string' && customName.trim()
+        ? customName.trim()
+        : sheetName;
+
+      try {
+        const worksheet = workbook.Sheets[sheetName];
+        if (!worksheet) {
+          results.push({
+            sheetName,
+            datasetName: displayName,
+            status: 'skipped',
+            reason: `Worksheet '${sheetName}' was not found in workbook`
+          });
+          continue;
+        }
+
+        // Attempt parsing sheet
+        let parsed;
+        try {
+          parsed = ExcelParser.parseSheetFromWorkbook(workbook, sheetName, {
+            maxRows: ImportSecurity.MAX_IMPORT_ROWS
+          });
+        } catch (parseErr: any) {
+          if (String(parseErr.message).includes('is empty')) {
+            results.push({
+              sheetName,
+              datasetName: displayName,
+              status: 'skipped',
+              reason: `Worksheet '${sheetName}' is empty (no data found)`
+            });
+            continue;
+          }
+          throw parseErr;
+        }
+
+        if (parsed.rows.length === 0) {
+          results.push({
+            sheetName,
+            datasetName: displayName,
+            status: 'skipped',
+            reason: `Worksheet '${sheetName}' has header only with 0 data rows`
+          });
+          continue;
+        }
+
+        // Register each worksheet independently in the Unified Data Layer
+        const dataset = await unifiedDataLayer.registerDataset(storeKey, {
+          sourceName: displayName,
+          fileType: 'XLSX',
+          columns: parsed.columns,
+          rows: parsed.rows,
+          fileSize: buffer.length,
+          sheets: allSheets,
+          selectedSheet: sheetName,
+          workspaceId
+        });
+
+        successfulDatasets.push(dataset);
+        results.push({
+          sheetName,
+          datasetName: dataset.name,
+          status: 'success',
+          datasetId: dataset.datasetId,
+          tableName: dataset.tableName,
+          rowCount: dataset.rowCount,
+          columnCount: dataset.columns.length,
+          dataset
+        });
+      } catch (sheetErr: any) {
+        Logger.warn(`Failed to import worksheet '${sheetName}'`, { error: String(sheetErr) });
+        results.push({
+          sheetName,
+          datasetName: displayName,
+          status: 'failed',
+          error: sheetErr.message || 'Failed to parse worksheet'
+        });
+      }
+    }
+
+    const importedCount = successfulDatasets.length;
+    const failedCount = results.filter(r => r.status === 'failed').length;
+    const skippedCount = results.filter(r => r.status === 'skipped').length;
+    const summary = `${importedCount} of ${targetSheets.length} worksheets imported successfully.${failedCount > 0 ? ` (${failedCount} failed)` : ''}${skippedCount > 0 ? ` (${skippedCount} skipped)` : ''}`;
+
+    res.json({
+      success: true,
+      totalDetected: allSheets.length,
+      totalProcessed: targetSheets.length,
+      totalImported: importedCount,
+      totalFailed: failedCount,
+      totalSkipped: skippedCount,
+      results,
+      datasets: successfulDatasets,
+      summary
+    });
+  } catch (err: any) {
+    Logger.error('Batch worksheet import failed', err);
+    ApiResponse.error(res, 500, 'BATCH_IMPORT_FAILED', err.message || 'Failed to import worksheets.');
   }
 });
 

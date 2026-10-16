@@ -176,6 +176,8 @@ function AppContent() {
         combined.push({
           schema: 'imported',
           name: ds.tableName,
+          displayName: ds.name || ds.tableName,
+          datasetId: ds.datasetId,
           type: 'TABLE' as const,
           approximateRowCount: ds.rowCount
         });
@@ -1463,6 +1465,7 @@ SELECT table_name, table_type FROM information_schema.tables WHERE table_schema 
         isOpen={isImportModalOpen}
         onClose={() => setIsImportModalOpen(false)}
         onImportSuccess={handleImportSuccess}
+        existingDatasets={importedDatasets}
       />
 
       {/* Dataset Detail / Management Modal */}

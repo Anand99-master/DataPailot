@@ -265,8 +265,34 @@ export interface ImportValidationResult {
   columnCount?: number;
   sheets?: string[];
   selectedSheet?: string;
+  suggestedDatasetName?: string;
   columns?: ColumnMetadata[];
   previewRows?: Record<string, unknown>[];
   error?: string;
   warnings?: string[];
+}
+
+export interface BatchSheetResult {
+  sheetName: string;
+  datasetName: string;
+  status: 'success' | 'failed' | 'skipped';
+  datasetId?: string;
+  tableName?: string;
+  rowCount?: number;
+  columnCount?: number;
+  error?: string;
+  reason?: string;
+  dataset?: ImportedDataset;
+}
+
+export interface BatchImportResult {
+  success: boolean;
+  totalDetected: number;
+  totalProcessed: number;
+  totalImported: number;
+  totalFailed: number;
+  totalSkipped: number;
+  results: BatchSheetResult[];
+  datasets: ImportedDataset[];
+  summary: string;
 }

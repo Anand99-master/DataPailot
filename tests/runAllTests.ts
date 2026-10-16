@@ -70,6 +70,7 @@ import { runSqlValidationAndRepairPipelineTests } from './testSqlValidationAndRe
 import { runAiResponseParserRegressionTests } from './testAiResponseParserRegression';
 import { runAiTimeoutAndPipelineResilienceTests } from './testAiTimeoutAndPipelineResilience';
 import { runAiV2LatencyOptimizationTests } from './testAiV2LatencyOptimization';
+import { runExcelImportAllAndNamingTests } from './testExcelImportAllAndNaming';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -152,7 +153,8 @@ export const suites: TestGroup[] = [
   { name: '65. SQL VALIDATION & REPAIR PIPELINE, CTE & COMPOUND QUERY MATRIX', runner: runSqlValidationAndRepairPipelineTests },
   { name: '66. AI ASSISTANT STRUCTURED RESPONSE PARSER, REPAIR & SQL PRESERVATION MATRIX', runner: runAiResponseParserRegressionTests },
   { name: '67. AI ASSISTANT TIMEOUT, COMPLEX ANALYTICAL REQUESTS & PIPELINE RESILIENCE MATRIX', runner: runAiTimeoutAndPipelineResilienceTests },
-  { name: '68. AI ASSISTANT V2 LATENCY OPTIMIZATION, STAGE DECOUPLING & REGRESSION MATRIX', runner: runAiV2LatencyOptimizationTests }
+  { name: '68. AI ASSISTANT V2 LATENCY OPTIMIZATION, STAGE DECOUPLING & REGRESSION MATRIX', runner: runAiV2LatencyOptimizationTests },
+  { name: '69. EXCEL IMPORT ALL WORKSHEETS, AUTOMATIC WORKSPACE NAMING & RESILIENCE MATRIX', runner: runExcelImportAllAndNamingTests }
 ];
 
 async function runAll() {

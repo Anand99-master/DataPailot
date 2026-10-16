@@ -126,6 +126,51 @@ export class ImportSecurity {
   }
 
   /**
+   * Sanitizes dataset display name according to DataPilot naming rules:
+   * - Strips dangerous formula injection prefixes (=, +, -, @, \t, \r)
+   * - Strips control characters, directory traversal, null bytes, and illegal symbols
+   * - Normalizes spaces and trims
+   * - Truncates to max length of 64 chars
+   * - Defaults to 'dataset' if empty
+   */
+  public static sanitizeDatasetName(name: string): string {
+    if (!name || typeof name !== 'string') {
+      return 'dataset';
+    }
+    // Remove formula injection prefixes
+    let clean = name.replace(/^[=+\-@\t\r]+/, '');
+    // Remove control characters, null bytes, and path traversal
+    clean = clean
+      .replace(/[\x00-\x1f\x7f]/g, '')
+      .replace(/[\/\\:*?"<>|]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    // Excel sheet quotes cleanup
+    clean = clean.replace(/^'+|'+$/g, '').trim();
+    // Truncate to reasonable max length (64 chars)
+    if (clean.length > 64) {
+      clean = clean.slice(0, 64).trim();
+    }
+    return clean || 'dataset';
+  }
+
+  /**
+   * Generates a collision-free dataset name if a dataset with the same name exists
+   */
+  public static getCollisionFreeDatasetName(baseName: string, existingNames: string[] = []): string {
+    const clean = this.sanitizeDatasetName(baseName);
+    const existingLower = new Set(existingNames.map(n => n.toLowerCase().trim()));
+    if (!existingLower.has(clean.toLowerCase())) {
+      return clean;
+    }
+    let counter = 2;
+    while (existingLower.has(`${clean} (${counter})`.toLowerCase())) {
+      counter++;
+    }
+    return `${clean} (${counter})`;
+  }
+
+  /**
    * Safely cleans up temporary files without throwing
    */
   public static safeUnlink(filePath: string): void {

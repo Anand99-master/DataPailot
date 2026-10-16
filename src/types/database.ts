@@ -81,6 +81,8 @@ export interface DiscoveredTable {
   name: string;
   type: string;
   approximateRowCount?: number;
+  displayName?: string;
+  datasetId?: string;
 }
 
 export interface TableColumnInfo {

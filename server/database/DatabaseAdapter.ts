@@ -27,6 +27,8 @@ export interface DiscoveredTable {
   name: string;
   type: string; // 'BASE TABLE' | 'VIEW'
   approximateRowCount?: number;
+  displayName?: string;
+  datasetId?: string;
 }
 
 export interface TableColumnInfo {
