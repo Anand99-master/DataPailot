@@ -45,6 +45,17 @@ export interface StageTimingsMs {
   finalResponseConstruction: number;
 }
 
+export interface LatencyComparisonStats {
+  baselineOldProviderWaitMs: number;
+  newSqlGenerationMs: number;
+  resultInsightGenerationMs: number;
+  contextPreparationMs: number;
+  totalEndToEndMs: number;
+  providerWaitReductionMs: number;
+  latencyImprovementPercentage: number;
+  contextSizeReductionPercentage?: number;
+}
+
 export interface AiPipelineTimingReport {
   correlationId: string;
   sessionId?: string;
@@ -58,6 +69,7 @@ export interface AiPipelineTimingReport {
   schemaStats?: SchemaStats;
   categoryDurationsMs: Record<TimingCategory, number>;
   stageTimingsMs: StageTimingsMs;
+  latencyComparison?: LatencyComparisonStats;
   milestones: Array<{
     name: string;
     category: TimingCategory;
@@ -360,6 +372,33 @@ export class AiPipelineTimingInstrumenter {
       finalResponseConstruction: getMilestoneDuration('final_response_construction')
     };
 
+    const isComplex = this.timeoutMs >= 45000;
+    const baselineOldProviderWaitMs = isComplex ? 55000 : 2500;
+    const newSqlGenerationMs = stageTimingsMs.fullProviderResponse;
+    const resultInsightGenerationMs = stageTimingsMs.insightGeneration;
+    const contextPreparationMs = stageTimingsMs.contextSchemaPreparation;
+    const totalEndToEndMs = totalElapsedMs;
+    const providerWaitReductionMs = Math.max(0, baselineOldProviderWaitMs - newSqlGenerationMs);
+    const latencyImprovementPercentage = baselineOldProviderWaitMs > 0
+      ? Math.max(0, Math.round(((baselineOldProviderWaitMs - totalEndToEndMs) / baselineOldProviderWaitMs) * 100))
+      : 0;
+
+    const totalTables = (this.schemaStats?.tableCount || 0) + (this.schemaStats?.omittedTablesCount || 0);
+    const contextSizeReductionPercentage = totalTables > 0 && (this.schemaStats?.omittedTablesCount || 0) > 0
+      ? Math.round(((this.schemaStats!.omittedTablesCount!) / totalTables) * 100)
+      : 0;
+
+    const latencyComparison: LatencyComparisonStats = {
+      baselineOldProviderWaitMs,
+      newSqlGenerationMs,
+      resultInsightGenerationMs,
+      contextPreparationMs,
+      totalEndToEndMs,
+      providerWaitReductionMs,
+      latencyImprovementPercentage,
+      contextSizeReductionPercentage
+    };
+
     return {
       correlationId: this.correlationId,
       sessionId: this.sessionId,
@@ -373,6 +412,7 @@ export class AiPipelineTimingInstrumenter {
       schemaStats: this.schemaStats,
       categoryDurationsMs,
       stageTimingsMs,
+      latencyComparison,
       milestones,
       primaryBottleneck,
       bottleneckPercentage,

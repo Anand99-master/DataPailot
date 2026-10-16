@@ -69,6 +69,7 @@ import { runDataCleaningQualityScoreConsistencyTests } from './testDataCleaningQ
 import { runSqlValidationAndRepairPipelineTests } from './testSqlValidationAndRepairPipeline';
 import { runAiResponseParserRegressionTests } from './testAiResponseParserRegression';
 import { runAiTimeoutAndPipelineResilienceTests } from './testAiTimeoutAndPipelineResilience';
+import { runAiV2LatencyOptimizationTests } from './testAiV2LatencyOptimization';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -150,7 +151,8 @@ export const suites: TestGroup[] = [
   { name: '64. DATA CLEANING & TRANSFORMATION QUALITY SCORE CONSISTENCY & RECOMMENDATIONS MATRIX', runner: runDataCleaningQualityScoreConsistencyTests },
   { name: '65. SQL VALIDATION & REPAIR PIPELINE, CTE & COMPOUND QUERY MATRIX', runner: runSqlValidationAndRepairPipelineTests },
   { name: '66. AI ASSISTANT STRUCTURED RESPONSE PARSER, REPAIR & SQL PRESERVATION MATRIX', runner: runAiResponseParserRegressionTests },
-  { name: '67. AI ASSISTANT TIMEOUT, COMPLEX ANALYTICAL REQUESTS & PIPELINE RESILIENCE MATRIX', runner: runAiTimeoutAndPipelineResilienceTests }
+  { name: '67. AI ASSISTANT TIMEOUT, COMPLEX ANALYTICAL REQUESTS & PIPELINE RESILIENCE MATRIX', runner: runAiTimeoutAndPipelineResilienceTests },
+  { name: '68. AI ASSISTANT V2 LATENCY OPTIMIZATION, STAGE DECOUPLING & REGRESSION MATRIX', runner: runAiV2LatencyOptimizationTests }
 ];
 
 async function runAll() {

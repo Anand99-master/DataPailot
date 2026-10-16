@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { AiAssistantService } from '../ai/AiAssistantService';
+import { AiAssistantService, AiCancellationRegistry } from '../ai/AiAssistantService';
 import { AiProviderService } from '../ai/AiProviderService';
 import { getSessionId } from './connectionRoutes';
 import { ApiResponse } from '../utils/apiResponse';
@@ -132,15 +132,23 @@ aiRoutes.post('/ai/generate-sql', async (req: Request, res: Response) => {
     const correlationId = (req.headers['x-correlation-id'] || req.headers['x-request-id'] || `req_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`) as string;
     res.setHeader('X-Correlation-Id', correlationId);
 
-    const result = await AiAssistantService.generateSql({
-      question: question.trim(),
-      sessionId,
-      selectedTable,
-      conversationHistory,
-      datasetId,
-      sourceType,
-      correlationId
-    });
+    const token = AiCancellationRegistry.register(correlationId);
+    let result;
+    try {
+      result = await AiAssistantService.generateSql({
+        question: question.trim(),
+        sessionId,
+        selectedTable,
+        conversationHistory,
+        datasetId,
+        sourceType,
+        correlationId,
+        executeImmediately: Boolean(req.body.executeImmediately),
+        cancellationToken: token
+      });
+    } finally {
+      AiCancellationRegistry.unregister(correlationId);
+    }
 
     const durationMs = Date.now() - startTime;
 
@@ -216,6 +224,24 @@ aiRoutes.post('/ai/generate-sql', async (req: Request, res: Response) => {
     }
     ApiResponse.error(res, 400, 'AI_GENERATION_FAILED', err.message || 'Failed to generate SQL with AI.');
   }
+});
+
+/**
+ * POST /api/database/ai/cancel
+ * Cancels an in-flight AI operation by correlation ID
+ */
+aiRoutes.post('/ai/cancel', (req: Request, res: Response) => {
+  const correlationId = req.body?.correlationId || (req.headers['x-correlation-id'] as string);
+  if (!correlationId) {
+    ApiResponse.error(res, 400, 'INVALID_INPUT', 'correlationId is required to cancel request.');
+    return;
+  }
+  const cancelled = AiCancellationRegistry.cancel(correlationId);
+  res.json({
+    success: true,
+    cancelled,
+    correlationId
+  });
 });
 
 /**

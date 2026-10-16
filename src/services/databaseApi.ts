@@ -334,21 +334,42 @@ export class DatabaseApiClient {
     selectedTable?: { schema: string; name: string; datasetId?: string },
     conversationHistory?: { role: 'user' | 'assistant'; content: string; sql?: string }[],
     datasetId?: string,
-    sourceType?: 'CONNECTED_DATABASE' | 'IMPORTED_DATASET'
+    sourceType?: 'CONNECTED_DATABASE' | 'IMPORTED_DATASET',
+    options?: { executeImmediately?: boolean; correlationId?: string; signal?: AbortSignal }
   ): Promise<AiSqlGenerationResult> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (options?.correlationId) {
+      headers['X-Correlation-Id'] = options.correlationId;
+    }
     const res = await fetch('/api/database/ai/generate-sql', {
       method: 'POST',
-      headers: this.getHeaders({ 'Content-Type': 'application/json' }),
+      headers: this.getHeaders(headers),
+      signal: options?.signal,
       body: JSON.stringify({
         question,
         selectedTable,
         conversationHistory,
         datasetId,
-        sourceType
+        sourceType,
+        executeImmediately: options?.executeImmediately
       })
     });
     const data = await this.handleResponse<{ success: boolean; data: AiSqlGenerationResult }>(res);
     return data.data;
+  }
+
+  public static async cancelAiOperation(correlationId: string): Promise<boolean> {
+    try {
+      const res = await fetch('/api/database/ai/cancel', {
+        method: 'POST',
+        headers: this.getHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ correlationId })
+      });
+      const data = await res.json();
+      return Boolean(data.success && data.cancelled);
+    } catch {
+      return false;
+    }
   }
 
   public static async explainSqlWithAi(sql: string): Promise<AiExplainSqlResult> {

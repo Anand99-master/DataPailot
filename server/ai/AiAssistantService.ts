@@ -23,6 +23,47 @@ import {
   AiPipelineTimingReport
 } from './AiPipelineTimingInstrumenter';
 import { ImportedDataset } from '../../src/types/import';
+import {
+  AnalyticalIntentDetector,
+  AnalyticalIntentResult,
+  AnalyticalIntentType
+} from './AnalyticalIntentDetector';
+
+export class AiCancellationError extends Error {
+  public readonly isCancelled = true;
+  constructor(message = 'The AI operation was cancelled.') {
+    super(message);
+    this.name = 'AiCancellationError';
+  }
+}
+
+export class AiCancellationRegistry {
+  private static tokens = new Map<string, { isCancelled: boolean }>();
+
+  public static register(id: string): { isCancelled: boolean } {
+    const token = { isCancelled: false };
+    this.tokens.set(id, token);
+    return token;
+  }
+
+  public static cancel(id: string): boolean {
+    const token = this.tokens.get(id);
+    if (token) {
+      token.isCancelled = true;
+      return true;
+    }
+    return false;
+  }
+
+  public static isCancelled(id: string): boolean {
+    const token = this.tokens.get(id);
+    return Boolean(token?.isCancelled);
+  }
+
+  public static unregister(id: string): void {
+    this.tokens.delete(id);
+  }
+}
 
 export type AiSourceType = 'CONNECTED_DATABASE' | 'IMPORTED_DATASET';
 
@@ -40,6 +81,7 @@ export interface SqlGenerationRequest {
   timeoutMs?: number;
   correlationId?: string;
   executeImmediately?: boolean;
+  cancellationToken?: { isCancelled: boolean };
 }
 
 export interface SqlGenerationResponse {
@@ -47,6 +89,7 @@ export interface SqlGenerationResponse {
   sql: string;
   tablesUsed: string[];
   explanation: string;
+  analyticalPlan?: string[];
   assumptions: string[];
   warnings: string[];
   clarificationNeeded?: boolean;
@@ -54,6 +97,7 @@ export interface SqlGenerationResponse {
   clarificationOptions?: string[];
   validationPassed: boolean;
   intent?: AiIntentType;
+  analyticalIntent?: AnalyticalIntentResult;
   sourceType?: AiSourceType;
   conversationalResponse?: string;
   qualityIssues?: any[];
@@ -63,6 +107,14 @@ export interface SqlGenerationResponse {
   repairDetails?: string;
   dialect?: string;
   isTimeout?: boolean;
+  isCancelled?: boolean;
+  executionResult?: {
+    columns: { name: string; type?: string }[];
+    rows: any[];
+    rowCount: number;
+    executionTimeMs: number;
+  };
+  resultInsight?: ExplainResultsResponse;
   timingSummary?: AiPipelineTimingReport;
 }
 
@@ -272,8 +324,23 @@ export class AiAssistantService {
       };
     }
 
-    // 1. Source Detection: Identify whether we have a CONNECTED_DATABASE or an IMPORTED_DATASET
-    const udl = UnifiedDataLayer.getInstance();
+    const checkCancelled = () => {
+      if (
+        request.cancellationToken?.isCancelled ||
+        (request.correlationId && AiCancellationRegistry.isCancelled(request.correlationId))
+      ) {
+        throw new AiCancellationError('The AI operation was cancelled.');
+      }
+    };
+
+    checkCancelled();
+
+    // Lightweight analytical intent detection (Requirement 3)
+    const analyticalIntent = AnalyticalIntentDetector.detect(request.question);
+
+    try {
+      // 1. Source Detection: Identify whether we have a CONNECTED_DATABASE or an IMPORTED_DATASET
+      const udl = UnifiedDataLayer.getInstance();
     const adapter = ConnectionManager.getInstance().getAdapter(request.sessionId);
     const isDbConnected = Boolean(adapter && adapter.isConnected());
     const sessionDatasets = udl.getDatasets(request.sessionId);
@@ -570,16 +637,55 @@ export class AiAssistantService {
           repairDetails: pipelineResult.repairDetails
         });
 
+        let executionResult: { columns: { name: string; type?: string }[]; rows: any[]; rowCount: number; executionTimeMs: number } | undefined;
+        let resultInsight: ExplainResultsResponse | undefined;
+
         instrumenter.startStage('db_execution', 'SQL_EXECUTION');
-        instrumenter.endStage('db_execution', {
-          status: 'prepared_for_execution',
-          executed: false
-        });
+        if (request.executeImmediately && pipelineResult.isValid) {
+          try {
+            const execStart = Date.now();
+            const queryRes = await udl.executeQuery(request.sessionId, pipelineResult.sql);
+            const execDurationMs = Date.now() - execStart;
+            executionResult = {
+              columns: queryRes.columns || [],
+              rows: queryRes.rows || [],
+              rowCount: queryRes.rowCount !== undefined ? queryRes.rowCount : (queryRes.rows ? queryRes.rows.length : 0),
+              executionTimeMs: execDurationMs
+            };
+            instrumenter.endStage('db_execution', { executed: true, success: true, rowCount: executionResult.rowCount });
+          } catch (execErr: any) {
+            instrumenter.endStage('db_execution', { executed: true, success: false, error: String(execErr?.message || execErr) });
+          }
+        } else {
+          instrumenter.endStage('db_execution', { executed: false, status: 'prepared_for_execution' });
+        }
+
+        checkCancelled();
 
         instrumenter.startStage('insight_generation', 'INSIGHT_GENERATION');
+        if (executionResult && executionResult.rows && executionResult.rows.length > 0) {
+          try {
+            resultInsight = await this.generateResultInsight(
+              pipelineResult.sql,
+              executionResult.columns,
+              executionResult.rows,
+              executionResult.rowCount,
+              executionResult.executionTimeMs,
+              parsed.analyticalPlan
+            );
+          } catch (insightErr) {
+            resultInsight = this.buildDeterministicResultSummary(
+              pipelineResult.sql,
+              executionResult.columns,
+              executionResult.rows,
+              executionResult.rowCount,
+              executionResult.executionTimeMs
+            );
+          }
+        }
         instrumenter.endStage('insight_generation', {
-          hasExplanation: Boolean(parsed.explanation),
-          length: (parsed.explanation || '').length
+          hasInsight: Boolean(resultInsight),
+          rowCount: executionResult ? executionResult.rowCount : 0
         });
 
         if (!pipelineResult.isValid) {
@@ -593,6 +699,7 @@ export class AiAssistantService {
               sql: generatedSql,
               tablesUsed: parsed.tablesUsed || [],
               explanation: parsed.explanation || '',
+              analyticalPlan: parsed.analyticalPlan,
               assumptions: parsed.assumptions || [],
               warnings: pipelineResult.errors.length > 0 ? pipelineResult.errors : ['SQL validation failed'],
               validationPassed: false,
@@ -612,14 +719,18 @@ export class AiAssistantService {
           understanding: parsed.understanding || request.question,
           sql: effectiveSql,
           tablesUsed,
-          explanation: parsed.explanation || 'Generated read-only query matching your dataset question.',
+          explanation: parsed.explanation || (parsed.analyticalPlan && parsed.analyticalPlan.length > 0 ? parsed.analyticalPlan.join('\n') : 'Generated read-only query matching your dataset question.'),
+          analyticalPlan: parsed.analyticalPlan,
+          analyticalIntent,
           assumptions: Array.isArray(parsed.assumptions) ? parsed.assumptions : [],
           warnings: Array.isArray(parsed.warnings) ? [...parsed.warnings, ...pipelineResult.warnings] : pipelineResult.warnings,
           validationPassed: true,
           wasRepaired: pipelineResult.wasRepaired,
           originalSql: pipelineResult.originalSql,
           repairDetails: pipelineResult.repairDetails,
-          dialect: 'sqlite'
+          dialect: 'sqlite',
+          executionResult,
+          resultInsight
         };
         instrumenter.endStage('final_response_construction');
         responseObj.timingSummary = instrumenter.finalize(true);
@@ -861,12 +972,22 @@ export class AiAssistantService {
         repairDetails: pipelineResult.repairDetails
       });
 
+      let executionResult: { columns: { name: string; type?: string }[]; rows: any[]; rowCount: number; executionTimeMs: number } | undefined;
+      let resultInsight: ExplainResultsResponse | undefined;
+
       instrumenter.startStage('db_execution', 'SQL_EXECUTION');
-      // If executeImmediately is requested, we can run adapter.executeReadOnlyQuery(pipelineResult.sql)
       if (request.executeImmediately && pipelineResult.isValid && adapter) {
         try {
-          await adapter.executeReadOnlyQuery(pipelineResult.sql);
-          instrumenter.endStage('db_execution', { executed: true, success: true });
+          const execStart = Date.now();
+          const queryResult = await adapter.executeReadOnlyQuery(pipelineResult.sql);
+          const execDurationMs = Date.now() - execStart;
+          executionResult = {
+            columns: queryResult.columns || [],
+            rows: queryResult.rows || [],
+            rowCount: queryResult.rowCount !== undefined ? queryResult.rowCount : (queryResult.rows ? queryResult.rows.length : 0),
+            executionTimeMs: execDurationMs
+          };
+          instrumenter.endStage('db_execution', { executed: true, success: true, rowCount: executionResult.rowCount });
         } catch (execErr: any) {
           instrumenter.endStage('db_execution', { executed: true, success: false, error: String(execErr?.message || execErr) });
         }
@@ -874,10 +995,32 @@ export class AiAssistantService {
         instrumenter.endStage('db_execution', { executed: false, status: 'prepared_for_execution' });
       }
 
+      checkCancelled();
+
       instrumenter.startStage('insight_generation', 'INSIGHT_GENERATION');
+      if (executionResult && executionResult.rows && executionResult.rows.length > 0) {
+        try {
+          resultInsight = await this.generateResultInsight(
+            pipelineResult.sql,
+            executionResult.columns,
+            executionResult.rows,
+            executionResult.rowCount,
+            executionResult.executionTimeMs,
+            parsed.analyticalPlan
+          );
+        } catch (insightErr) {
+          resultInsight = this.buildDeterministicResultSummary(
+            pipelineResult.sql,
+            executionResult.columns,
+            executionResult.rows,
+            executionResult.rowCount,
+            executionResult.executionTimeMs
+          );
+        }
+      }
       instrumenter.endStage('insight_generation', {
-        hasExplanation: Boolean(parsed.explanation),
-        length: (parsed.explanation || '').length
+        hasInsight: Boolean(resultInsight),
+        rowCount: executionResult ? executionResult.rowCount : 0
       });
 
       if (!pipelineResult.isValid) {
@@ -891,6 +1034,7 @@ export class AiAssistantService {
             sql: generatedSql,
             tablesUsed: parsed.tablesUsed || [],
             explanation: parsed.explanation || '',
+            analyticalPlan: parsed.analyticalPlan,
             assumptions: parsed.assumptions || [],
             warnings: pipelineResult.errors.length > 0 ? pipelineResult.errors : ['Query validation failed'],
             validationPassed: false,
@@ -911,7 +1055,9 @@ export class AiAssistantService {
         understanding: parsed.understanding || request.question,
         sql: effectiveSql,
         tablesUsed,
-        explanation: parsed.explanation || 'Generated a read-only query matching your question.',
+        explanation: parsed.explanation || (parsed.analyticalPlan && parsed.analyticalPlan.length > 0 ? parsed.analyticalPlan.join('\n') : 'Generated a read-only query matching your question.'),
+        analyticalPlan: parsed.analyticalPlan,
+        analyticalIntent,
         assumptions: Array.isArray(parsed.assumptions) ? parsed.assumptions : [],
         warnings: Array.isArray(parsed.warnings) ? [...parsed.warnings, ...pipelineResult.warnings] : pipelineResult.warnings,
         validationPassed: true,
@@ -920,7 +1066,9 @@ export class AiAssistantService {
         wasRepaired: pipelineResult.wasRepaired,
         originalSql: pipelineResult.originalSql,
         repairDetails: pipelineResult.repairDetails,
-        dialect: schemaContext.databaseType
+        dialect: schemaContext.databaseType,
+        executionResult,
+        resultInsight
       };
       instrumenter.endStage('final_response_construction');
       responseObj.timingSummary = instrumenter.finalize(true);
@@ -928,6 +1076,23 @@ export class AiAssistantService {
     }
 
     throw new Error('Could not generate a valid query matching the database schema.');
+  } catch (err: any) {
+      if (err instanceof AiCancellationError || err?.isCancelled) {
+        const timingSummary = instrumenter.finalize(false, err);
+        return {
+          understanding: request.question,
+          sql: '',
+          tablesUsed: [],
+          explanation: 'The AI operation was cancelled.',
+          assumptions: [],
+          warnings: ['The AI operation was cancelled.'],
+          validationPassed: false,
+          isCancelled: true,
+          timingSummary
+        };
+      }
+      throw err;
+    }
   }
 
   /**
@@ -1181,6 +1346,101 @@ Return a JSON object conforming to this exact structure:
       dataTrends: Array.isArray(parsed.dataTrends) ? parsed.dataTrends : [],
       rowCount
     };
+  }
+
+  /**
+   * Deterministic, strictly evidence-based result summary that never invents data
+   * and guarantees a graceful fallback if AI insight generation fails or times out.
+   */
+  public static buildDeterministicResultSummary(
+    query: string,
+    columns: { name: string; type?: string }[],
+    rows: any[],
+    rowCount: number,
+    executionTimeMs: number
+  ): ExplainResultsResponse {
+    if (!rows || rows.length === 0 || rowCount === 0) {
+      return {
+        summary: `Query executed in ${executionTimeMs}ms and returned 0 rows.`,
+        keyInsights: ['No matching records were found in the dataset.'],
+        dataTrends: [],
+        rowCount: 0
+      };
+    }
+
+    const keyInsights: string[] = [];
+    const dataTrends: string[] = [];
+    const firstRow = rows[0];
+
+    // Identify numeric metric columns
+    const numericCols = columns.filter(c => {
+      const val = firstRow[c.name];
+      return typeof val === 'number' || (val !== null && val !== '' && !isNaN(Number(val)));
+    });
+
+    // Identify primary label or entity column
+    const labelCol = columns.find(c => {
+      const lower = c.name.toLowerCase();
+      return /name|title|product|category|item|entity|id/i.test(lower);
+    }) || columns[0];
+
+    if (labelCol && numericCols.length > 0) {
+      const topEntity = firstRow[labelCol.name];
+      const metricsText = numericCols.slice(0, 3).map(nc => {
+        const val = Number(firstRow[nc.name]);
+        return `${nc.name}: ${isNaN(val) ? firstRow[nc.name] : val.toLocaleString()}`;
+      }).join(', ');
+      keyInsights.push(`Leading record: "${topEntity}" with ${metricsText}.`);
+    }
+
+    if (rows.length > 1 && numericCols.length > 0) {
+      const primaryCol = numericCols[0].name;
+      const values = rows.map(r => Number(r[primaryCol])).filter(v => !isNaN(v));
+      if (values.length > 0) {
+        const max = Math.max(...values);
+        const min = Math.min(...values);
+        const avg = Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 100) / 100;
+        dataTrends.push(
+          `${primaryCol} across ${rows.length} rows ranges from ${min.toLocaleString()} to ${max.toLocaleString()} (average: ${avg.toLocaleString()}).`
+        );
+      }
+    }
+
+    return {
+      summary: `Returned ${rowCount} rows in ${executionTimeMs}ms based on executed query results.`,
+      keyInsights: keyInsights.length > 0 ? keyInsights : [`Query returned ${rowCount} verified records across ${columns.length} columns.`],
+      dataTrends,
+      rowCount
+    };
+  }
+
+  /**
+   * Generates grounded result insights with guaranteed graceful fallback
+   */
+  public static async generateResultInsight(
+    query: string,
+    columns: { name: string; type?: string }[],
+    rows: any[],
+    rowCount: number,
+    executionTimeMs: number,
+    _analyticalPlan?: string[]
+  ): Promise<ExplainResultsResponse> {
+    try {
+      const result = await this.explainResults(query, columns, rows, rowCount, executionTimeMs);
+      if (result.summary === AI_TIMEOUT_USER_MESSAGE) {
+        const fallback = this.buildDeterministicResultSummary(query, columns, rows, rowCount, executionTimeMs);
+        return {
+          ...fallback,
+          summary: `${AI_TIMEOUT_USER_MESSAGE} ${fallback.summary}`
+        };
+      }
+      return result;
+    } catch (err: any) {
+      Logger.warn('AI insight generation failed, using evidence-based deterministic fallback', {
+        error: String(err?.message || err)
+      });
+      return this.buildDeterministicResultSummary(query, columns, rows, rowCount, executionTimeMs);
+    }
   }
 
   /**
@@ -1442,12 +1702,21 @@ CRITICAL SYSTEM INSTRUCTIONS:
      "sql": ""
    - If the intent is sufficiently clear, generate the SQL directly without asking.
 
+4. SEPARATION OF CONCERNS (SQL ONLY):
+   - DO NOT generate long speculative explanations, business narratives, or hypothetical reasons in this response.
+   - Return only the structured analyticalPlan describing the calculation steps and the optimal read-only SQL.
+   - Factual data insights will be generated after query execution based strictly on actual returned rows.
+
 Return a JSON object conforming to this exact structure:
 {
   "understanding": "Short description of what the user requested",
+  "analyticalPlan": [
+    "Step 1: Metric calculation or aggregation",
+    "Step 2: Filtering or ordering"
+  ],
   "sql": "SELECT ...",
   "tablesUsed": ["schema.table1", "schema.table2"],
-  "explanation": "Short, clear explanation of how the query computes the result",
+  "explanation": "Short summary of the query logic",
   "assumptions": ["Any reasonable assumption made"],
   "warnings": ["Any warnings or caveats"],
   "clarificationNeeded": false,

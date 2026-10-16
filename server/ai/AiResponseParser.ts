@@ -5,6 +5,7 @@ export interface StructuredAiSqlResponse {
   sql?: string;
   tablesUsed?: string[];
   explanation?: string;
+  analyticalPlan?: string[];
   assumptions?: string[];
   warnings?: string[];
   clarificationNeeded?: boolean;
@@ -508,6 +509,9 @@ export class AiResponseParser {
       explanation: typeof parsed.explanation === 'string' && parsed.explanation.trim()
         ? parsed.explanation.trim()
         : '',
+      analyticalPlan: Array.isArray(parsed.analyticalPlan)
+        ? parsed.analyticalPlan.filter((s: any) => typeof s === 'string' && s.trim()).map((s: string) => s.trim())
+        : (typeof parsed.analyticalPlan === 'string' && parsed.analyticalPlan.trim() ? [parsed.analyticalPlan.trim()] : undefined),
       assumptions: Array.isArray(parsed.assumptions)
         ? parsed.assumptions.filter((a: any) => typeof a === 'string')
         : [],

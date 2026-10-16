@@ -63,6 +63,13 @@ interface AiAssistantPanelProps {
 
 type PanelState =
   | 'idle'
+  | 'understanding_question'
+  | 'selecting_data'
+  | 'planning_analysis'
+  | 'generating_sql'
+  | 'validating_sql'
+  | 'running_query'
+  | 'analyzing_results'
   | 'thinking'
   | 'generating'
   | 'validating'
@@ -73,7 +80,8 @@ type PanelState =
   | 'executing'
   | 'success'
   | 'error'
-  | 'failed_after_repair';
+  | 'failed_after_repair'
+  | 'cancelled';
 
 function renderFormattedInline(text: string): React.ReactNode[] {
   const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
@@ -201,15 +209,39 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   const [messages, setMessages] = useState<AiMessage[]>([]);
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const timersRef = useRef<NodeJS.Timeout[]>([]);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const currentCorrelationIdRef = useRef<string | null>(null);
 
   const clearTimers = () => {
     timersRef.current.forEach(t => clearTimeout(t));
     timersRef.current = [];
   };
 
+  const handleCancel = async () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    if (currentCorrelationIdRef.current) {
+      DatabaseApiClient.cancelAiOperation(currentCorrelationIdRef.current).catch(() => {});
+    }
+    clearTimers();
+    setPanelState('idle');
+    const cancelMsg: AiMessage = {
+      id: String(Date.now() + 1),
+      role: 'assistant',
+      content: 'Request was cancelled.',
+      timestamp: new Date().toISOString(),
+      type: 'text'
+    };
+    setMessages(prev => [...prev, cancelMsg]);
+  };
+
   useEffect(() => {
     return () => {
       clearTimers();
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
     };
   }, []);
 
@@ -293,20 +325,32 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       return;
     }
 
+    const abortCtrl = new AbortController();
+    abortControllerRef.current = abortCtrl;
+    const correlationId = `req_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    currentCorrelationIdRef.current = correlationId;
+
     try {
       clearTimers();
-      setPanelState('thinking');
+      setPanelState('understanding_question');
 
-      // Brief visual state transitions for clarity
-      const timerGen = setTimeout(() => {
-        setPanelState('generating');
-      }, 500);
+      const timer1 = setTimeout(() => {
+        setPanelState('selecting_data');
+      }, 350);
 
-      const timerVal = setTimeout(() => {
-        setPanelState('validating');
+      const timer2 = setTimeout(() => {
+        setPanelState('planning_analysis');
+      }, 750);
+
+      const timer3 = setTimeout(() => {
+        setPanelState('generating_sql');
       }, 1200);
 
-      timersRef.current = [timerGen, timerVal];
+      const timer4 = setTimeout(() => {
+        setPanelState('validating_sql');
+      }, 1800);
+
+      timersRef.current = [timer1, timer2, timer3, timer4];
 
       // Build recent conversation history context
       const historyContext = messages.slice(-4).map(m => ({
@@ -326,10 +370,27 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         selectedTableContext,
         historyContext,
         activeDataset?.datasetId,
-        activeDataset ? 'IMPORTED_DATASET' : undefined
+        activeDataset ? 'IMPORTED_DATASET' : undefined,
+        {
+          correlationId,
+          signal: abortCtrl.signal
+        }
       );
 
       clearTimers();
+
+      if (result.isCancelled) {
+        setPanelState('idle');
+        const assistantMsg: AiMessage = {
+          id: String(Date.now() + 1),
+          role: 'assistant',
+          content: 'The operation was cancelled.',
+          timestamp: new Date().toISOString(),
+          type: 'text'
+        };
+        setMessages(prev => [...prev, assistantMsg]);
+        return;
+      }
 
       if (result.intent === 'CONVERSATIONAL' || result.intent === 'HELP') {
         setPanelState('idle');
@@ -398,6 +459,10 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       }
     } catch (err: any) {
       clearTimers();
+      if (err?.name === 'AbortError') {
+        setPanelState('idle');
+        return;
+      }
       setPanelState('error');
       const errLower = String(err?.message || err || '').toLowerCase();
       const isTimeout = errLower.includes('timeout') ||
@@ -923,6 +988,33 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                       </pre>
                     </div>
 
+                    {/* Analytical Plan */}
+                    {msg.sqlResult?.analyticalPlan && msg.sqlResult.analyticalPlan.length > 0 && (
+                      <div className="p-2.5 bg-indigo-950/30 border border-indigo-900/40 rounded text-[11px] text-indigo-200/90 space-y-1">
+                        <span className="font-semibold text-indigo-300 block mb-0.5">Analytical Plan:</span>
+                        <ol className="list-decimal list-inside space-y-0.5 text-slate-300 text-[10px]">
+                          {msg.sqlResult.analyticalPlan.map((step, idx) => (
+                            <li key={idx}>{step}</li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+
+                    {/* Grounded Result Insights */}
+                    {msg.sqlResult?.resultInsight && (
+                      <div className="p-2.5 bg-emerald-950/20 border border-emerald-900/40 rounded text-[11px] text-emerald-200/90 space-y-1">
+                        <span className="font-semibold text-emerald-400 block mb-0.5">Evidence-Based Insights:</span>
+                        <p className="text-slate-300 text-[10px] leading-relaxed">{msg.sqlResult.resultInsight.summary}</p>
+                        {msg.sqlResult.resultInsight.keyInsights && msg.sqlResult.resultInsight.keyInsights.length > 0 && (
+                          <ul className="list-disc list-inside space-y-0.5 text-slate-300 text-[10px]">
+                            {msg.sqlResult.resultInsight.keyInsights.map((ins, i) => (
+                              <li key={i}>{ins}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+
                     {/* Warnings / Assumptions */}
                     {msg.sqlResult?.warnings && msg.sqlResult.warnings.length > 0 && (
                       <div className="p-2 bg-amber-950/20 border border-amber-900/40 rounded text-[10px] text-amber-300/90 space-y-0.5">
@@ -1033,16 +1125,40 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         ))}
 
         {/* Dynamic Loading / State Indicators */}
-        {(panelState === 'thinking' || panelState === 'generating' || panelState === 'validating' || panelState === 'repairing' || panelState === 'validated') && (
-          <div className="flex items-center space-x-2.5 p-3 rounded-lg bg-indigo-950/20 border border-indigo-900/40 text-indigo-300 text-xs animate-pulse">
-            <div className="w-4 h-4 rounded-full border-2 border-indigo-400/20 border-t-indigo-400 animate-spin flex-shrink-0" />
-            <div>
-              {panelState === 'thinking' && <span>Inspecting schema &amp; data profile...</span>}
-              {panelState === 'generating' && <span>Generating SQL...</span>}
-              {panelState === 'validating' && <span>Validating SQL...</span>}
-              {panelState === 'repairing' && <span>Repairing SQL...</span>}
-              {panelState === 'validated' && <span className="text-emerald-400 font-semibold">SQL validated</span>}
+        {(panelState === 'understanding_question' ||
+          panelState === 'selecting_data' ||
+          panelState === 'planning_analysis' ||
+          panelState === 'generating_sql' ||
+          panelState === 'validating_sql' ||
+          panelState === 'running_query' ||
+          panelState === 'analyzing_results' ||
+          panelState === 'thinking' ||
+          panelState === 'generating' ||
+          panelState === 'validating' ||
+          panelState === 'repairing' ||
+          panelState === 'validated') && (
+          <div className="flex items-center justify-between p-3 rounded-lg bg-indigo-950/20 border border-indigo-900/40 text-indigo-300 text-xs">
+            <div className="flex items-center space-x-2.5">
+              <div className="w-4 h-4 rounded-full border-2 border-indigo-400/20 border-t-indigo-400 animate-spin flex-shrink-0" />
+              <div>
+                {(panelState === 'understanding_question' || panelState === 'thinking') && <span>Understanding question...</span>}
+                {panelState === 'selecting_data' && <span>Selecting relevant data...</span>}
+                {panelState === 'planning_analysis' && <span>Planning analysis...</span>}
+                {(panelState === 'generating_sql' || panelState === 'generating') && <span>Generating SQL...</span>}
+                {(panelState === 'validating_sql' || panelState === 'validating') && <span>Validating SQL...</span>}
+                {panelState === 'running_query' && <span>Running query...</span>}
+                {panelState === 'analyzing_results' && <span>Analyzing results...</span>}
+                {panelState === 'repairing' && <span>Repairing SQL...</span>}
+                {panelState === 'validated' && <span className="text-emerald-400 font-semibold">SQL validated</span>}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={handleCancel}
+              className="text-[10px] text-slate-400 hover:text-rose-300 px-2 py-0.5 rounded border border-slate-700/60 hover:border-rose-800 transition-colors"
+            >
+              Cancel
+            </button>
           </div>
         )}
 

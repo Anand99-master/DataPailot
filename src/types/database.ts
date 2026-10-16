@@ -219,6 +219,10 @@ export interface AiSqlGenerationResult {
   originalSql?: string;
   repairDetails?: string;
   dialect?: string;
+  analyticalPlan?: string[];
+  resultInsight?: AiExplainResultsResult;
+  isCancelled?: boolean;
+  timingSummary?: any;
 }
 
 export interface AiExplainSqlResult {
