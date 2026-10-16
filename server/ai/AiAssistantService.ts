@@ -18,6 +18,10 @@ import {
   isAiTimeoutError,
   isComplexAnalyticalQuestion
 } from './AiTimeoutService';
+import {
+  AiPipelineTimingInstrumenter,
+  AiPipelineTimingReport
+} from './AiPipelineTimingInstrumenter';
 import { ImportedDataset } from '../../src/types/import';
 
 export type AiSourceType = 'CONNECTED_DATABASE' | 'IMPORTED_DATASET';
@@ -34,6 +38,8 @@ export interface SqlGenerationRequest {
     sql?: string;
   }[];
   timeoutMs?: number;
+  correlationId?: string;
+  executeImmediately?: boolean;
 }
 
 export interface SqlGenerationResponse {
@@ -57,6 +63,7 @@ export interface SqlGenerationResponse {
   repairDetails?: string;
   dialect?: string;
   isTimeout?: boolean;
+  timingSummary?: AiPipelineTimingReport;
 }
 
 export interface ExplainSqlResponse {
@@ -199,10 +206,24 @@ export class AiAssistantService {
   * Generates schema-aware read-only SQL or dataset cleaning recommendations from natural language
   */
   public static async generateSql(request: SqlGenerationRequest): Promise<SqlGenerationResponse> {
+    const activeAiConfig = AiProviderService.getSanitizedConfig();
+    const isComplex = isComplexAnalyticalQuestion(request.question);
+    const resolvedTimeoutMs = request.timeoutMs || getAiRequestTimeoutMs({ isComplex });
+
+    const instrumenter = new AiPipelineTimingInstrumenter({
+      correlationId: request.correlationId,
+      sessionId: request.sessionId,
+      question: request.question,
+      timeoutMs: resolvedTimeoutMs,
+      provider: activeAiConfig.providerId,
+      model: activeAiConfig.model
+    });
+
     // 0. Intent Classification: check if message is CONVERSATIONAL, HELP, or AMBIGUOUS
     const classification = IntentClassificationService.classify(request.question);
 
     if (classification.intent === 'CONVERSATIONAL') {
+      const timingSummary = instrumenter.finalize(true);
       return {
         understanding: classification.response || 'Hi! 👋 What would you like to analyze?',
         sql: '',
@@ -212,11 +233,13 @@ export class AiAssistantService {
         warnings: [],
         intent: 'CONVERSATIONAL',
         conversationalResponse: classification.response,
-        validationPassed: true
+        validationPassed: true,
+        timingSummary
       };
     }
 
     if (classification.intent === 'HELP') {
+      const timingSummary = instrumenter.finalize(true);
       return {
         understanding: 'DataPilot Help',
         sql: '',
@@ -226,11 +249,13 @@ export class AiAssistantService {
         warnings: [],
         intent: 'HELP',
         conversationalResponse: classification.response,
-        validationPassed: true
+        validationPassed: true,
+        timingSummary
       };
     }
 
     if (classification.intent === 'AMBIGUOUS') {
+      const timingSummary = instrumenter.finalize(true);
       return {
         understanding: request.question,
         sql: '',
@@ -242,7 +267,8 @@ export class AiAssistantService {
         clarificationQuestion: classification.clarificationQuestion,
         clarificationOptions: classification.clarificationOptions || [],
         intent: 'AMBIGUOUS',
-        validationPassed: true
+        validationPassed: true,
+        timingSummary
       };
     }
 
@@ -371,11 +397,21 @@ export class AiAssistantService {
         );
       }
 
+      instrumenter.startStage('context_schema_prep', 'CONTEXT_BUILD');
       const schemaContext = SchemaContextService.buildContextForDatasets(
         sessionDatasets.length > 0 ? sessionDatasets : [targetDataset],
         request.question,
         request.selectedTable
       );
+      instrumenter.endStage('context_schema_prep', {
+        tableCount: schemaContext.tables.length,
+        contextCharLength: schemaContext.formattedPromptContext.length
+      });
+      instrumenter.setSchemaStats({
+        tableCount: schemaContext.tables.length,
+        contextCharLength: schemaContext.formattedPromptContext.length,
+        omittedTablesCount: schemaContext.omittedTablesCount
+      });
 
       let currentAttempt = 0;
       let retryFeedback = '';
@@ -383,6 +419,7 @@ export class AiAssistantService {
       while (currentAttempt < 2) {
         currentAttempt++;
 
+        instrumenter.startStage('prompt_construction', 'CONTEXT_BUILD');
         const prompt = this.buildSqlGenerationPrompt(
           request.question,
           schemaContext.formattedPromptContext,
@@ -390,9 +427,13 @@ export class AiAssistantService {
           request.conversationHistory,
           retryFeedback
         );
+        instrumenter.endStage('prompt_construction');
+        instrumenter.setPromptStats(prompt);
 
         const isComplex = isComplexAnalyticalQuestion(request.question, schemaContext);
         let response: any;
+        instrumenter.recordInstant('provider_request_start', 'PROVIDER_WAIT');
+        instrumenter.startStage('full_provider_response', 'PROVIDER_WAIT');
         try {
           response = await generateContentWithFallback({
             contents: prompt,
@@ -403,12 +444,17 @@ export class AiAssistantService {
             timeoutMs: request.timeoutMs,
             isComplex
           });
+          instrumenter.recordInstant('time_to_first_chunk', 'PROVIDER_WAIT');
+          instrumenter.endStage('full_provider_response', { modelUsed: response.modelUsed });
         } catch (genErr: any) {
+          instrumenter.endStage('full_provider_response', { error: String(genErr?.message || genErr) });
           if (isAiTimeoutError(genErr)) {
             Logger.warn('AI SQL generation timed out for imported dataset', {
               question: request.question,
               error: String(genErr?.message || genErr)
             });
+
+            const timingSummary = instrumenter.finalize(false, genErr);
 
             // Requirement 8: Preserve any valid SQL already generated before a timeout
             const preservedSql = this.findPreservedSqlFromHistory(request.conversationHistory);
@@ -422,7 +468,8 @@ export class AiAssistantService {
                 warnings: [AI_TIMEOUT_USER_MESSAGE],
                 validationPassed: true,
                 dialect: 'sqlite',
-                isTimeout: true
+                isTimeout: true,
+                timingSummary
               };
             }
 
@@ -431,7 +478,8 @@ export class AiAssistantService {
               return {
                 ...deterministicQuery,
                 warnings: [...deterministicQuery.warnings, AI_TIMEOUT_USER_MESSAGE],
-                isTimeout: true
+                isTimeout: true,
+                timingSummary
               };
             }
 
@@ -444,25 +492,34 @@ export class AiAssistantService {
               warnings: [AI_TIMEOUT_USER_MESSAGE],
               validationPassed: false,
               dialect: 'sqlite',
-              isTimeout: true
+              isTimeout: true,
+              timingSummary
             };
           }
 
           const deterministicQuery = this.buildDeterministicQueryFallback(request.question, schemaContext);
           if (deterministicQuery) {
-            return deterministicQuery;
+            const timingSummary = instrumenter.finalize(true);
+            return {
+              ...deterministicQuery,
+              timingSummary
+            };
           }
+          instrumenter.finalize(false, genErr);
           throw genErr;
         }
 
         const responseText = response.text || '';
+        instrumenter.startStage('json_parsing', 'JSON_PARSE');
         const parseResult = AiResponseParser.parseSqlResponse(responseText, {
           question: request.question,
           defaultDialect: 'SQLite'
         });
+        instrumenter.endStage('json_parsing', { wasRepaired: parseResult.repaired });
         const parsed = parseResult.data;
 
         if (parsed.clarificationNeeded) {
+          const timingSummary = instrumenter.finalize(true);
           return {
             understanding: parsed.understanding || request.question,
             sql: '',
@@ -473,13 +530,17 @@ export class AiAssistantService {
             clarificationNeeded: true,
             clarificationQuestion: parsed.clarificationQuestion || 'Could you clarify which column you would like to analyze?',
             clarificationOptions: Array.isArray(parsed.clarificationOptions) ? parsed.clarificationOptions : [],
-            validationPassed: true
+            validationPassed: true,
+            timingSummary
           };
         }
 
+        instrumenter.startStage('sql_extraction', 'JSON_PARSE');
         const generatedSql = (parsed.sql || '').trim();
+        instrumenter.endStage('sql_extraction', { hasSql: Boolean(generatedSql), length: generatedSql.length });
 
         if (!generatedSql) {
+          const timingSummary = instrumenter.finalize(false);
           return {
             understanding: parsed.understanding || request.question,
             sql: '',
@@ -489,22 +550,44 @@ export class AiAssistantService {
             warnings: parsed.warnings && parsed.warnings.length > 0
               ? parsed.warnings
               : ['The dataset does not contain the required fields.'],
-            validationPassed: false
+            validationPassed: false,
+            timingSummary
           };
         }
 
+        instrumenter.startStage('sql_validation', 'SQL_VALIDATION');
         const pipelineResult = SqlValidationPipeline.validateAndRepair(
           generatedSql,
           'SQLite',
           schemaContext.tables,
           { autoRepair: true }
         );
+        instrumenter.endStage('sql_validation', { isValid: pipelineResult.isValid });
+
+        instrumenter.startStage('sql_repair', 'SQL_VALIDATION');
+        instrumenter.endStage('sql_repair', {
+          wasRepaired: pipelineResult.wasRepaired,
+          repairDetails: pipelineResult.repairDetails
+        });
+
+        instrumenter.startStage('db_execution', 'SQL_EXECUTION');
+        instrumenter.endStage('db_execution', {
+          status: 'prepared_for_execution',
+          executed: false
+        });
+
+        instrumenter.startStage('insight_generation', 'INSIGHT_GENERATION');
+        instrumenter.endStage('insight_generation', {
+          hasExplanation: Boolean(parsed.explanation),
+          length: (parsed.explanation || '').length
+        });
 
         if (!pipelineResult.isValid) {
           if (currentAttempt < 2) {
             retryFeedback = `VALIDATION REJECTION: ${pipelineResult.errors.join('; ')}. Generate valid SQLite read-only SQL matching verified dataset columns.`;
             continue;
           } else {
+            const timingSummary = instrumenter.finalize(false);
             return {
               understanding: parsed.understanding || request.question,
               sql: generatedSql,
@@ -513,17 +596,19 @@ export class AiAssistantService {
               assumptions: parsed.assumptions || [],
               warnings: pipelineResult.errors.length > 0 ? pipelineResult.errors : ['SQL validation failed'],
               validationPassed: false,
-              dialect: 'sqlite'
+              dialect: 'sqlite',
+              timingSummary
             };
           }
         }
 
+        instrumenter.startStage('final_response_construction', 'OTHER');
         const effectiveSql = pipelineResult.sql;
         const tablesUsed = pipelineResult.relations.physicalTables.length > 0
           ? pipelineResult.relations.physicalTables
           : (Array.isArray(parsed.tablesUsed) && parsed.tablesUsed.length > 0 ? parsed.tablesUsed : [targetDataset.tableName]);
 
-        return {
+        const responseObj: SqlGenerationResponse = {
           understanding: parsed.understanding || request.question,
           sql: effectiveSql,
           tablesUsed,
@@ -536,6 +621,9 @@ export class AiAssistantService {
           repairDetails: pipelineResult.repairDetails,
           dialect: 'sqlite'
         };
+        instrumenter.endStage('final_response_construction');
+        responseObj.timingSummary = instrumenter.finalize(true);
+        return responseObj;
       }
 
       throw new Error('Could not generate a valid query matching the dataset schema.');
@@ -554,6 +642,7 @@ export class AiAssistantService {
     }
 
     // Retrieve verified schema context from the live database
+    instrumenter.startStage('context_schema_prep', 'CONTEXT_BUILD');
     const schemaStartTime = Date.now();
     const schemaContext = await SchemaContextService.buildContext(
       adapter,
@@ -561,6 +650,19 @@ export class AiAssistantService {
       request.selectedTable
     );
     const schemaDurationMs = Date.now() - schemaStartTime;
+    instrumenter.endStage('context_schema_prep', {
+      tableCount: schemaContext.tables.length,
+      contextCharLength: schemaContext.formattedPromptContext.length,
+      omittedTablesCount: schemaContext.omittedTablesCount,
+      databaseType: schemaContext.databaseType,
+      durationMs: schemaDurationMs
+    });
+    instrumenter.setSchemaStats({
+      tableCount: schemaContext.tables.length,
+      contextCharLength: schemaContext.formattedPromptContext.length,
+      omittedTablesCount: schemaContext.omittedTablesCount
+    });
+
     Logger.info('AI schema context constructed for connected database', {
       sessionId: request.sessionId,
       dialect: schemaContext.databaseType,
@@ -569,6 +671,7 @@ export class AiAssistantService {
     });
 
     if (schemaContext.tables.length === 0) {
+      const timingSummary = instrumenter.finalize(false);
       return {
         understanding: 'Database schema contains no accessible tables.',
         sql: '',
@@ -576,7 +679,8 @@ export class AiAssistantService {
         explanation: 'No tables were found in the connected database.',
         assumptions: [],
         warnings: ['Database has no accessible user tables.'],
-        validationPassed: false
+        validationPassed: false,
+        timingSummary
       };
     }
 
@@ -587,6 +691,7 @@ export class AiAssistantService {
     while (currentAttempt < 2) {
       currentAttempt++;
 
+      instrumenter.startStage('prompt_construction', 'CONTEXT_BUILD');
       const prompt = this.buildSqlGenerationPrompt(
         request.question,
         schemaContext.formattedPromptContext,
@@ -594,10 +699,15 @@ export class AiAssistantService {
         request.conversationHistory,
         retryFeedback
       );
+      instrumenter.endStage('prompt_construction');
+      instrumenter.setPromptStats(prompt);
 
       const aiStartTime = Date.now();
       let response: { text: string; modelUsed?: string };
       const isComplex = isComplexAnalyticalQuestion(request.question, schemaContext);
+      instrumenter.recordInstant('provider_request_start', 'PROVIDER_WAIT');
+      instrumenter.startStage('full_provider_response', 'PROVIDER_WAIT');
+
       try {
         response = await generateContentWithFallback({
           contents: prompt,
@@ -608,13 +718,18 @@ export class AiAssistantService {
           timeoutMs: request.timeoutMs,
           isComplex
         });
+        instrumenter.recordInstant('time_to_first_chunk', 'PROVIDER_WAIT');
+        instrumenter.endStage('full_provider_response', { modelUsed: response.modelUsed });
       } catch (genErr: any) {
+        instrumenter.endStage('full_provider_response', { error: String(genErr?.message || genErr) });
         if (isAiTimeoutError(genErr)) {
           Logger.warn('AI request timed out during connected database SQL generation', {
             question: request.question,
             dialect: schemaContext.databaseType,
             error: String(genErr?.message || genErr)
           });
+
+          const timingSummary = instrumenter.finalize(false, genErr);
 
           // Requirement 8: Preserve any valid SQL already generated before a timeout.
           const preservedSql = this.findPreservedSqlFromHistory(request.conversationHistory);
@@ -628,7 +743,8 @@ export class AiAssistantService {
               warnings: [AI_TIMEOUT_USER_MESSAGE],
               validationPassed: true,
               dialect: schemaContext.databaseType,
-              isTimeout: true
+              isTimeout: true,
+              timingSummary
             };
           }
 
@@ -638,7 +754,8 @@ export class AiAssistantService {
             return {
               ...deterministicQuery,
               warnings: [...deterministicQuery.warnings, AI_TIMEOUT_USER_MESSAGE],
-              isTimeout: true
+              isTimeout: true,
+              timingSummary
             };
           }
 
@@ -651,20 +768,26 @@ export class AiAssistantService {
             warnings: [AI_TIMEOUT_USER_MESSAGE],
             validationPassed: false,
             dialect: schemaContext.databaseType,
-            isTimeout: true
+            isTimeout: true,
+            timingSummary
           };
         }
 
         // Deterministic fallback for common questions if AI call encounters deadline/quota limit
         const deterministicQuery = this.buildDeterministicQueryFallback(request.question, schemaContext);
         if (deterministicQuery) {
+          const timingSummary = instrumenter.finalize(true);
           Logger.warn('External AI call failed with deadline/quota, using verified schema query fallback', {
             question: request.question,
             dialect: schemaContext.databaseType,
             error: String(genErr?.message || genErr)
           });
-          return deterministicQuery;
+          return {
+            ...deterministicQuery,
+            timingSummary
+          };
         }
+        instrumenter.finalize(false, genErr);
         throw genErr;
       }
       const aiDurationMs = Date.now() - aiStartTime;
@@ -675,14 +798,17 @@ export class AiAssistantService {
       });
 
       const responseText = (response.text || '').trim();
+      instrumenter.startStage('json_parsing', 'JSON_PARSE');
       const parseResult = AiResponseParser.parseSqlResponse(responseText, {
         question: request.question,
         defaultDialect: schemaContext.databaseType
       });
+      instrumenter.endStage('json_parsing', { wasRepaired: parseResult.repaired });
       const parsed = parseResult.data;
 
       // Check if clarification is needed
       if (parsed.clarificationNeeded) {
+        const timingSummary = instrumenter.finalize(true);
         return {
           understanding: parsed.understanding || request.question,
           sql: '',
@@ -693,14 +819,18 @@ export class AiAssistantService {
           clarificationNeeded: true,
           clarificationQuestion: parsed.clarificationQuestion || 'Could you clarify which metric you would like to analyze?',
           clarificationOptions: Array.isArray(parsed.clarificationOptions) ? parsed.clarificationOptions : [],
-          validationPassed: true
+          validationPassed: true,
+          timingSummary
         };
       }
 
+      instrumenter.startStage('sql_extraction', 'JSON_PARSE');
       const generatedSql = (parsed.sql || '').trim();
+      instrumenter.endStage('sql_extraction', { hasSql: Boolean(generatedSql), length: generatedSql.length });
 
       // Check if the model determined required fields are missing
       if (!generatedSql) {
+        const timingSummary = instrumenter.finalize(false);
         return {
           understanding: parsed.understanding || request.question,
           sql: '',
@@ -710,23 +840,52 @@ export class AiAssistantService {
           warnings: parsed.warnings || [
             'I cannot calculate this reliably because the connected database does not contain the required fields.'
           ],
-          validationPassed: false
+          validationPassed: false,
+          timingSummary
         };
       }
 
       // Safety, Dialect, Compound Structural, and Schema Validation Pipeline with Auto-Repair
+      instrumenter.startStage('sql_validation', 'SQL_VALIDATION');
       const pipelineResult = SqlValidationPipeline.validateAndRepair(
         generatedSql,
         schemaContext.databaseType,
         schemaContext.tables,
         { autoRepair: true }
       );
+      instrumenter.endStage('sql_validation', { isValid: pipelineResult.isValid });
+
+      instrumenter.startStage('sql_repair', 'SQL_VALIDATION');
+      instrumenter.endStage('sql_repair', {
+        wasRepaired: pipelineResult.wasRepaired,
+        repairDetails: pipelineResult.repairDetails
+      });
+
+      instrumenter.startStage('db_execution', 'SQL_EXECUTION');
+      // If executeImmediately is requested, we can run adapter.executeReadOnlyQuery(pipelineResult.sql)
+      if (request.executeImmediately && pipelineResult.isValid && adapter) {
+        try {
+          await adapter.executeReadOnlyQuery(pipelineResult.sql);
+          instrumenter.endStage('db_execution', { executed: true, success: true });
+        } catch (execErr: any) {
+          instrumenter.endStage('db_execution', { executed: true, success: false, error: String(execErr?.message || execErr) });
+        }
+      } else {
+        instrumenter.endStage('db_execution', { executed: false, status: 'prepared_for_execution' });
+      }
+
+      instrumenter.startStage('insight_generation', 'INSIGHT_GENERATION');
+      instrumenter.endStage('insight_generation', {
+        hasExplanation: Boolean(parsed.explanation),
+        length: (parsed.explanation || '').length
+      });
 
       if (!pipelineResult.isValid) {
         if (currentAttempt < 2) {
           retryFeedback = `VALIDATION REJECTION: ${pipelineResult.errors.join('; ')}. You MUST generate only read-only single-statement queries complying with ${schemaContext.databaseType} and verified schema tables/columns.`;
           continue;
         } else {
+          const timingSummary = instrumenter.finalize(false);
           return {
             understanding: parsed.understanding || request.question,
             sql: generatedSql,
@@ -735,18 +894,20 @@ export class AiAssistantService {
             assumptions: parsed.assumptions || [],
             warnings: pipelineResult.errors.length > 0 ? pipelineResult.errors : ['Query validation failed'],
             validationPassed: false,
-            dialect: schemaContext.databaseType
+            dialect: schemaContext.databaseType,
+            timingSummary
           };
         }
       }
 
+      instrumenter.startStage('final_response_construction', 'OTHER');
       const effectiveSql = pipelineResult.sql;
       const tablesUsed = pipelineResult.relations.physicalTables.length > 0
         ? pipelineResult.relations.physicalTables
         : (Array.isArray(parsed.tablesUsed) ? parsed.tablesUsed : []);
 
       // All validations passed
-      return {
+      const responseObj: SqlGenerationResponse = {
         understanding: parsed.understanding || request.question,
         sql: effectiveSql,
         tablesUsed,
@@ -761,6 +922,9 @@ export class AiAssistantService {
         repairDetails: pipelineResult.repairDetails,
         dialect: schemaContext.databaseType
       };
+      instrumenter.endStage('final_response_construction');
+      responseObj.timingSummary = instrumenter.finalize(true);
+      return responseObj;
     }
 
     throw new Error('Could not generate a valid query matching the database schema.');

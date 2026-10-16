@@ -129,13 +129,17 @@ aiRoutes.post('/ai/generate-sql', async (req: Request, res: Response) => {
       return;
     }
 
+    const correlationId = (req.headers['x-correlation-id'] || req.headers['x-request-id'] || `req_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`) as string;
+    res.setHeader('X-Correlation-Id', correlationId);
+
     const result = await AiAssistantService.generateSql({
       question: question.trim(),
       sessionId,
       selectedTable,
       conversationHistory,
       datasetId,
-      sourceType
+      sourceType,
+      correlationId
     });
 
     const durationMs = Date.now() - startTime;

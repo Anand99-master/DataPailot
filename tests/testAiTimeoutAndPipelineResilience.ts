@@ -12,6 +12,7 @@ import { AiResponseParser } from '../server/ai/AiResponseParser';
 import { ConnectionManager } from '../server/database/ConnectionManager';
 import { SQLiteAdapter } from '../server/database/SQLiteAdapter';
 import { DiscoveredTable } from '../server/database/DatabaseAdapter';
+import { UnifiedDataLayer } from '../server/import/UnifiedDataLayer';
 
 interface TestResult {
   name: string;
@@ -482,6 +483,178 @@ export async function runAiTimeoutAndPipelineResilienceTests(): Promise<TestResu
       '33. explainResults returns friendly timeout message on timeout',
       explainResultsResult.summary === AI_TIMEOUT_USER_MESSAGE,
       `Expected timeout message in explainResults, got: ${explainResultsResult.summary}`
+    );
+
+    // -------------------------------------------------------------
+    // 14. Detailed Timing Instrumentation Tests
+    // -------------------------------------------------------------
+    global.fetch = async () => new Response(JSON.stringify(normalAiResponse), { status: 200 }) as any;
+
+    const testCorrelationId = 'corr_test_instrumentation_' + Date.now();
+    const instrumentedResult = await AiAssistantService.generateSql({
+      question: 'Identify products that have high sales but low profit, and explain why they may need attention.',
+      sessionId: mockSessionId,
+      sourceType: 'CONNECTED_DATABASE',
+      correlationId: testCorrelationId
+    });
+
+    assert(
+      '34. Timing report is returned in timingSummary',
+      Boolean(instrumentedResult.timingSummary),
+      'timingSummary was missing from result'
+    );
+
+    const timing = instrumentedResult.timingSummary!;
+
+    assert(
+      '35. Timing report preserves correlationId',
+      timing.correlationId === testCorrelationId,
+      `Expected correlationId ${testCorrelationId}, got: ${timing.correlationId}`
+    );
+
+    assert(
+      '36. Timing report reports provider, model, and timeout value',
+      timing.provider === 'openai_compatible' &&
+      timing.model === 'test-model' &&
+      typeof timing.timeoutMs === 'number' && timing.timeoutMs > 0,
+      `Provider/Model/Timeout missing: ${JSON.stringify(timing)}`
+    );
+
+    assert(
+      '37. Timing report includes prompt size and estimated token count',
+      Boolean(timing.promptStats) &&
+      timing.promptStats!.charLength > 0 &&
+      timing.promptStats!.estimatedTokens > 0,
+      `Prompt stats invalid: ${JSON.stringify(timing.promptStats)}`
+    );
+
+    assert(
+      '38. Timing report includes schema/context size',
+      Boolean(timing.schemaStats) &&
+      timing.schemaStats!.tableCount === 1 &&
+      timing.schemaStats!.contextCharLength > 0,
+      `Schema stats invalid: ${JSON.stringify(timing.schemaStats)}`
+    );
+
+    assert(
+      '39. Timing report distinguishes all 6 categories (PROVIDER_WAIT, CONTEXT_BUILD, JSON_PARSE, SQL_VALIDATION, SQL_EXECUTION, INSIGHT_GENERATION)',
+      timing.categoryDurationsMs !== undefined &&
+      'PROVIDER_WAIT' in timing.categoryDurationsMs &&
+      'CONTEXT_BUILD' in timing.categoryDurationsMs &&
+      'JSON_PARSE' in timing.categoryDurationsMs &&
+      'SQL_VALIDATION' in timing.categoryDurationsMs &&
+      'SQL_EXECUTION' in timing.categoryDurationsMs &&
+      'INSIGHT_GENERATION' in timing.categoryDurationsMs,
+      `Categories missing in: ${JSON.stringify(timing.categoryDurationsMs)}`
+    );
+
+    assert(
+      '40. Timing report contains stage timings for all 13 pipeline stages',
+      timing.stageTimingsMs !== undefined &&
+      typeof timing.stageTimingsMs.requestStart === 'number' &&
+      typeof timing.stageTimingsMs.contextSchemaPreparation === 'number' &&
+      typeof timing.stageTimingsMs.promptConstruction === 'number' &&
+      typeof timing.stageTimingsMs.providerRequestStart === 'number' &&
+      typeof timing.stageTimingsMs.timeToFirstResponse === 'number' &&
+      typeof timing.stageTimingsMs.fullProviderResponse === 'number' &&
+      typeof timing.stageTimingsMs.jsonParsing === 'number' &&
+      typeof timing.stageTimingsMs.sqlExtraction === 'number' &&
+      typeof timing.stageTimingsMs.sqlValidation === 'number' &&
+      typeof timing.stageTimingsMs.sqlRepair === 'number' &&
+      typeof timing.stageTimingsMs.databaseExecution === 'number' &&
+      typeof timing.stageTimingsMs.insightGeneration === 'number' &&
+      typeof timing.stageTimingsMs.finalResponseConstruction === 'number',
+      `Stage timings incomplete: ${JSON.stringify(timing.stageTimingsMs)}`
+    );
+
+    assert(
+      '41. Timing report identifies primary bottleneck and diagnostics message',
+      Boolean(timing.primaryBottleneck) &&
+      typeof timing.bottleneckPercentage === 'number' &&
+      Boolean(timing.diagnosticsMessage),
+      `Bottleneck diagnosis missing: ${JSON.stringify(timing)}`
+    );
+
+    // -------------------------------------------------------------
+    // 15. Timing Instrumenter Security Sanitization Test
+    // -------------------------------------------------------------
+    const { AiPipelineTimingInstrumenter } = await import('../server/ai/AiPipelineTimingInstrumenter');
+    const instrumenterSanitize = new AiPipelineTimingInstrumenter({
+      question: 'Find user WHERE password=SuperSecret123 AND apiKey=SECRETKEY999'
+    });
+    const sanitizedReport = instrumenterSanitize.finalize(true);
+
+    assert(
+      '42. Timing instrumentation never logs passwords or secrets in question preview',
+      !sanitizedReport.questionPreview.includes('SuperSecret123') &&
+      !sanitizedReport.questionPreview.includes('SECRETKEY999') &&
+      sanitizedReport.questionPreview.includes('password=***'),
+      `Secret was not sanitized: ${sanitizedReport.questionPreview}`
+    );
+
+    // -------------------------------------------------------------
+    // 16. Timing Report on Timeout Failure Test
+    // -------------------------------------------------------------
+    global.fetch = async () => {
+      const err = new Error('The operation was aborted due to timeout');
+      err.name = 'TimeoutError';
+      throw err;
+    };
+
+    const timedOutGeneration = await AiAssistantService.generateSql({
+      question: 'Identify products that have high sales but low profit, and explain why they may need attention.',
+      sessionId: mockSessionId,
+      sourceType: 'CONNECTED_DATABASE'
+    });
+
+    assert(
+      '43. Timing report is returned even when request times out',
+      Boolean(timedOutGeneration.timingSummary) &&
+      timedOutGeneration.timingSummary!.success === false,
+      `Expected timingSummary with success=false on timeout, got: ${JSON.stringify(timedOutGeneration.timingSummary)}`
+    );
+
+    assert(
+      '44. Diagnostics message highlights timeout threshold',
+      timedOutGeneration.timingSummary!.diagnosticsMessage.includes('timeout threshold'),
+      `Diagnostics message should mention timeout: ${timedOutGeneration.timingSummary?.diagnosticsMessage}`
+    );
+
+    // -------------------------------------------------------------
+    // 17. Imported Dataset Timing Instrumentation Test
+    // -------------------------------------------------------------
+    const udl = UnifiedDataLayer.getInstance();
+    const importedSessionId = 'test_ds_timing_session_' + Date.now();
+    const importedDs = await udl.registerDataset(importedSessionId, {
+      sourceName: 'sales_data',
+      fileType: 'CSV',
+      columns: [
+        { name: 'product', dataType: 'TEXT', originalType: 'string' } as any,
+        { name: 'sales', dataType: 'NUMERIC', originalType: 'number' } as any,
+        { name: 'profit', dataType: 'NUMERIC', originalType: 'number' } as any
+      ],
+      rows: [
+        { product: 'A', sales: 500, profit: 10 },
+        { product: 'B', sales: 1200, profit: -50 }
+      ]
+    });
+
+    global.fetch = async () => new Response(JSON.stringify(normalAiResponse), { status: 200 }) as any;
+
+    const datasetTimingResult = await AiAssistantService.generateSql({
+      question: 'Identify products that have high sales but low profit',
+      sessionId: importedSessionId,
+      datasetId: importedDs.datasetId,
+      selectedTable: { schema: 'imported', name: importedDs.tableName },
+      sourceType: 'IMPORTED_DATASET'
+    });
+
+    assert(
+      '45. Imported dataset SQL generation returns detailed timingSummary',
+      Boolean(datasetTimingResult.timingSummary) &&
+      datasetTimingResult.timingSummary!.stageTimingsMs.contextSchemaPreparation >= 0 &&
+      datasetTimingResult.timingSummary!.categoryDurationsMs.PROVIDER_WAIT >= 0,
+      `Imported dataset timing summary missing: ${JSON.stringify(datasetTimingResult.timingSummary)}`
     );
 
   } finally {
