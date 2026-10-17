@@ -58,6 +58,23 @@ export class VisualizationExportService {
   }
 
   /**
+   * Downloads chart configuration as a JSON file
+   */
+  public static exportJsonConfig(filename: string, config: ChartConfig): void {
+    const jsonStr = JSON.stringify(config, null, 2);
+    const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', `${filename || 'chart_config'}.json`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+
+  /**
    * Downloads chart SVG container as PNG image
    */
   public static async downloadChartAsPng(containerElement: HTMLElement, filename = 'datapilot_chart'): Promise<void> {

@@ -15,6 +15,7 @@ interface PieDonutViewProps {
   data: ProcessedDataPoint[];
   config: ChartConfig;
   isDonut?: boolean;
+  onDataPointClick?: (point: ProcessedDataPoint) => void;
 }
 
 const PALETTE = [
@@ -32,7 +33,8 @@ const PALETTE = [
 export const PieDonutView: React.FC<PieDonutViewProps> = ({
   data,
   config,
-  isDonut = false
+  isDonut = false,
+  onDataPointClick
 }) => {
   const yKey = config.yAxis;
 
@@ -44,7 +46,8 @@ export const PieDonutView: React.FC<PieDonutViewProps> = ({
 
   const pieData = data.map(d => ({
     name: d.xLabel,
-    value: Number(d[yKey]) || 0
+    value: Number(d[yKey]) || 0,
+    rawPoint: d
   }));
 
   const hasTooManySlices = pieData.length > 8;
@@ -108,6 +111,12 @@ export const PieDonutView: React.FC<PieDonutViewProps> = ({
               paddingAngle={isDonut ? 2 : 1}
               stroke="#0b0f19"
               strokeWidth={2}
+              onClick={(entry: any) => {
+                if (entry && entry.rawPoint && onDataPointClick) {
+                  onDataPointClick(entry.rawPoint);
+                }
+              }}
+              className="cursor-pointer"
               label={
                 config.showDataLabels
                   ? ({ name, percent }: any) =>
@@ -125,3 +134,4 @@ export const PieDonutView: React.FC<PieDonutViewProps> = ({
     </div>
   );
 };
+

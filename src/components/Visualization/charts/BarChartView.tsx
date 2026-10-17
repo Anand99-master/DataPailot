@@ -8,7 +8,8 @@ import {
   CartesianGrid,
   Tooltip,
   Legend,
-  LabelList
+  LabelList,
+  ReferenceLine
 } from 'recharts';
 import { ChartConfig } from '../../../types/visualization';
 import { ProcessedDataPoint, VisualizationDataProcessor } from '../../../services/visualizationDataProcessor';
@@ -17,6 +18,7 @@ interface BarChartViewProps {
   data: ProcessedDataPoint[];
   config: ChartConfig;
   isHorizontal?: boolean;
+  onDataPointClick?: (point: ProcessedDataPoint) => void;
 }
 
 const PALETTE = [
@@ -32,18 +34,23 @@ const PALETTE = [
 export const BarChartView: React.FC<BarChartViewProps> = ({
   data,
   config,
-  isHorizontal = false
+  isHorizontal = false,
+  onDataPointClick
 }) => {
   const isStacked = config.chartType === 'stacked_bar' || config.chartType === 'percent_bar';
   const isPercent = config.chartType === 'percent_bar';
   const measures = [config.yAxis, ...(config.secondaryMeasures || [])];
 
+  const targetLineVal = config.annotations?.targetLineValue;
+  const targetLineLabel = config.annotations?.targetLineLabel || 'Target';
+
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
       return (
         <div className="bg-slate-900 border border-slate-700 shadow-xl rounded-lg p-3 text-xs">
-          <div className="font-semibold text-slate-200 mb-1.5 pb-1 border-b border-slate-800">
-            {label}
+          <div className="font-semibold text-slate-200 mb-1.5 pb-1 border-b border-slate-800 flex items-center justify-between">
+            <span>{label}</span>
+            <span className="text-[10px] font-normal text-slate-400">Click to filter/drill</span>
           </div>
           {payload.map((entry: any, idx: number) => (
             <div key={`tip-${idx}`} className="flex items-center justify-between space-x-4 py-0.5">
@@ -72,6 +79,25 @@ export const BarChartView: React.FC<BarChartViewProps> = ({
         >
           {config.showGrid && (
             <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" opacity={0.6} />
+          )}
+
+          {/* Reference Line Annotations */}
+          {targetLineVal !== undefined && (
+            isHorizontal ? (
+              <ReferenceLine
+                x={targetLineVal}
+                stroke="#10b981"
+                strokeDasharray="4 4"
+                label={{ value: targetLineLabel, fill: '#10b981', fontSize: 11, position: 'top' }}
+              />
+            ) : (
+              <ReferenceLine
+                y={targetLineVal}
+                stroke="#10b981"
+                strokeDasharray="4 4"
+                label={{ value: targetLineLabel, fill: '#10b981', fontSize: 11, position: 'right' }}
+              />
+            )
           )}
 
           {isHorizontal ? (
@@ -129,6 +155,12 @@ export const BarChartView: React.FC<BarChartViewProps> = ({
                 fill={color}
                 stackId={isStacked ? 'a' : undefined}
                 radius={isStacked ? [0, 0, 0, 0] : isHorizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]}
+                onClick={(entry: any) => {
+                  if (entry && onDataPointClick) {
+                    onDataPointClick(entry);
+                  }
+                }}
+                className="cursor-pointer hover:opacity-80 transition-opacity"
               >
                 {config.showDataLabels && (
                   <LabelList
@@ -151,3 +183,4 @@ export const BarChartView: React.FC<BarChartViewProps> = ({
     </div>
   );
 };
+

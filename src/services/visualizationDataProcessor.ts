@@ -139,6 +139,70 @@ export class VisualizationDataProcessor {
   }
 
   /**
+   * Applies visualization-level filters, cross-filtering, and drill-stack filters to raw rows
+   */
+  public static filterRows(
+    rows: Record<string, unknown>[],
+    config: ChartConfig
+  ): Record<string, unknown>[] {
+    if (!rows || rows.length === 0) return [];
+    let filtered = [...rows];
+
+    // 1. Visualization-level filters
+    if (config.filters && config.filters.length > 0) {
+      filtered = filtered.filter(row => {
+        for (const f of config.filters!) {
+          if (!f.column) continue;
+          const { value: rawVal } = this.resolveRowValue(row, f.column, 'dimension');
+          const val = rawVal !== undefined ? rawVal : row[f.column];
+          if (val === undefined || val === null) return false;
+
+          if (f.operator === 'equals') {
+            if (String(val).toLowerCase() !== String(f.value).toLowerCase()) return false;
+          } else if (f.operator === 'not_equals') {
+            if (String(val).toLowerCase() === String(f.value).toLowerCase()) return false;
+          } else if (f.operator === 'contains') {
+            if (!String(val).toLowerCase().includes(String(f.value).toLowerCase())) return false;
+          } else if (f.operator === 'greater_than') {
+            if (Number(val) <= Number(f.value)) return false;
+          } else if (f.operator === 'less_than') {
+            if (Number(val) >= Number(f.value)) return false;
+          } else if (f.operator === 'between') {
+            const num = Number(val);
+            if (num < Number(f.value) || num > Number(f.secondValue)) return false;
+          } else if (f.operator === 'in') {
+            const list = Array.isArray(f.value) ? f.value : String(f.value).split(',').map(s => s.trim());
+            if (!list.some(item => String(item).toLowerCase() === String(val).toLowerCase())) return false;
+          }
+        }
+        return true;
+      });
+    }
+
+    // 2. Cross-filter
+    if (config.crossFilter && config.crossFilter.column && config.crossFilter.value !== undefined) {
+      filtered = filtered.filter(row => {
+        const { value: val } = this.resolveRowValue(row, config.crossFilter!.column, 'dimension');
+        const finalVal = val !== undefined ? val : row[config.crossFilter!.column];
+        return String(finalVal ?? '').toLowerCase() === String(config.crossFilter!.value).toLowerCase();
+      });
+    }
+
+    // 3. Drill stack filters
+    if (config.drillStack && config.drillStack.length > 0) {
+      for (const drill of config.drillStack) {
+        filtered = filtered.filter(row => {
+          const { value: val } = this.resolveRowValue(row, drill.column, 'dimension');
+          const finalVal = val !== undefined ? val : row[drill.column];
+          return String(finalVal ?? '').toLowerCase() === String(drill.value).toLowerCase();
+        });
+      }
+    }
+
+    return filtered;
+  }
+
+  /**
    * Main transformer pipeline: handles NULL values, sorts, limits, and pivots series
    */
   public static process(
@@ -148,7 +212,24 @@ export class VisualizationDataProcessor {
   ): ProcessedDataPoint[] {
     if (!rows || rows.length === 0) return [];
 
-    const xKey = config.xAxis || '';
+    // Filter rows first
+    const activeRows = this.filterRows(rows, config);
+    if (activeRows.length === 0) return [];
+
+    // Determine effective X-axis dimension (handling drill stack)
+    let effectiveXKey = config.xAxis || '';
+    if (config.drillStack && config.drillStack.length > 0) {
+      // Find sub-dimension in hierarchy
+      const currentDrill = config.drillStack[config.drillStack.length - 1];
+      if (config.hierarchyDimensions && config.hierarchyDimensions.length > 0) {
+        const parentIdx = config.hierarchyDimensions.indexOf(currentDrill.column);
+        if (parentIdx >= 0 && parentIdx + 1 < config.hierarchyDimensions.length) {
+          effectiveXKey = config.hierarchyDimensions[parentIdx + 1];
+        }
+      }
+    }
+
+    const xKey = effectiveXKey;
     const yKey = config.yAxis || '';
     const secondaryKeys = config.secondaryMeasures || [];
     const seriesGroupKey = config.seriesGroup;
@@ -160,7 +241,8 @@ export class VisualizationDataProcessor {
     );
 
     // 1. Map raw rows into points with safe NULL and alias/candidate resolution
-    let data: ProcessedDataPoint[] = rows.map((row, idx) => {
+    let data: ProcessedDataPoint[] = activeRows.map((row, idx) => {
+
       // Resolve measure Y value first
       const yRes = this.resolveRowValue(row, yKey, 'measure', undefined, expectedAlias);
       const rawY = yRes.value;

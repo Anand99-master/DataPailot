@@ -20,7 +20,11 @@ import {
   ChevronUp,
   Loader2,
   DatabaseZap,
-  HelpCircle
+  HelpCircle,
+  Play,
+  GraduationCap,
+  ArrowUp,
+  Filter
 } from 'lucide-react';
 import {
   QueryResult,
@@ -39,16 +43,19 @@ import {
 import { ImportedDataset } from '../../types/import';
 import { ColumnTypeDetector } from '../../services/columnTypeDetector';
 import { ChartRecommender } from '../../services/chartRecommender';
-import { VisualizationDataProcessor } from '../../services/visualizationDataProcessor';
+import { VisualizationDataProcessor, ProcessedDataPoint } from '../../services/visualizationDataProcessor';
 import { VisualizationInsightsService } from '../../services/visualizationInsightsService';
 import { VisualizationExportService } from '../../services/visualizationExportService';
 import { VisualizationQueryBuilder } from '../../services/visualizationQueryBuilder';
+import { EducationalExplanationService } from '../../services/educationalExplanationService';
 import { DatabaseApiClient } from '../../services/databaseApi';
 import { ChartConfigPanel } from './ChartConfigPanel';
 import { InsightsDrawer } from './InsightsDrawer';
 import { SavedVisualizationsModal } from './SavedVisualizationsModal';
 import { SaveVisualizationDialog } from './SaveVisualizationDialog';
+import { PresentationModeModal } from './PresentationModeModal';
 import { VisualAnalyticsIllustration } from './VisualAnalyticsIllustration';
+
 
 // Chart components
 import { KpiCardView } from './charts/KpiCardView';
@@ -195,6 +202,7 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
   const [copiedSql, setCopiedSql] = useState(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [isAiRecommending, setIsAiRecommending] = useState(false);
+  const [isPresentationOpen, setIsPresentationOpen] = useState(false);
 
   // 1. Chart Configuration State
   const [config, setConfig] = useState<ChartConfig>(() => ({
@@ -213,8 +221,12 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
     showGrid: true,
     binCount: 20,
     treatNullAsZero: false,
-    samplingEnabled: false
+    samplingEnabled: false,
+    educationalMode: false,
+    filters: [],
+    drillStack: []
   }));
+
 
   // Resolve Dialect
   const activeDialect = useMemo<'postgres' | 'mysql' | 'sqlite' | 'mssql' | 'oracle'>(() => {
@@ -797,6 +809,91 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
     }
   };
 
+  const handleDuplicateSavedVisualization = (saved: SavedVisualization) => {
+    const duplicated: SavedVisualization = {
+      ...saved,
+      id: `vis-${Date.now()}`,
+      name: `${saved.name} (Copy)`,
+      createdAt: new Date().toISOString()
+    };
+    const updated = [duplicated, ...savedVisualizations];
+    setSavedVisualizations(updated);
+    localStorage.setItem(LOCAL_STORAGE_SAVED_CHARTS_KEY, JSON.stringify(updated));
+  };
+
+  const handleExportJsonConfig = () => {
+    VisualizationExportService.exportJsonConfig(
+      config.title.toLowerCase().replace(/\s+/g, '_') || 'chart_config',
+      config
+    );
+  };
+
+  // Cross-filtering & Drill-down click handler
+  const handleDataPointClick = (point: ProcessedDataPoint) => {
+    if (!point) return;
+    const clickedVal = point.xLabel || point[config.xAxis];
+
+    // 1. Drill-Down support
+    if (config.hierarchyDimensions && config.hierarchyDimensions.length > 1) {
+      const currentStack = config.drillStack || [];
+      const currentDim = currentStack.length > 0
+        ? config.hierarchyDimensions[currentStack.length]
+        : config.xAxis;
+
+      if (currentStack.length + 1 < config.hierarchyDimensions.length) {
+        const newDrillLevel = {
+          column: currentDim || config.xAxis,
+          value: clickedVal,
+          parentDimension: currentDim || config.xAxis
+        };
+        const updatedStack = [...currentStack, newDrillLevel];
+        const nextXAxis = config.hierarchyDimensions[updatedStack.length];
+
+        const updatedConfig = {
+          ...config,
+          drillStack: updatedStack,
+          xAxis: nextXAxis,
+          title: `${config.title} - ${clickedVal} (${nextXAxis})`
+        };
+        handleChangeConfig(updatedConfig);
+        return;
+      }
+    }
+
+    // 2. Cross-filter support
+    const currentCrossFilter = config.crossFilter;
+    if (currentCrossFilter && currentCrossFilter.value === clickedVal) {
+      handleChangeConfig({ ...config, crossFilter: null });
+    } else {
+      handleChangeConfig({
+        ...config,
+        crossFilter: {
+          column: config.xAxis,
+          value: clickedVal,
+          sourceChartTitle: config.title
+        }
+      });
+    }
+  };
+
+  const handleClearCrossFilter = () => {
+    handleChangeConfig({ ...config, crossFilter: null });
+  };
+
+  const handleDrillUp = () => {
+    if (!config.drillStack || config.drillStack.length === 0) return;
+    const updatedStack = config.drillStack.slice(0, -1);
+    const parentDim = updatedStack.length > 0
+      ? config.hierarchyDimensions?.[updatedStack.length] || config.xAxis
+      : config.hierarchyDimensions?.[0] || config.xAxis;
+
+    handleChangeConfig({
+      ...config,
+      drillStack: updatedStack,
+      xAxis: parentDim
+    });
+  };
+
   // Export handlers
   const handleDownloadPng = async () => {
     if (!chartContainerRef.current) return;
@@ -826,6 +923,7 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
       setTimeout(() => setCopiedConfig(false), 2000);
     }
   };
+
 
   const handleCopySql = async () => {
     if (!generatedSql) return;
@@ -1206,6 +1304,17 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
             </button>
           )}
 
+          {/* Presentation Mode Button */}
+          <button
+            id="btn-presentation-mode"
+            onClick={() => setIsPresentationOpen(true)}
+            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium transition-colors cursor-pointer shadow-sm"
+            title="Launch Fullscreen Presentation Mode for classroom/business demos"
+          >
+            <Play className="w-3.5 h-3.5" />
+            <span>Presentation</span>
+          </button>
+
           {/* Export Dropdown */}
           <div className="relative">
             <button
@@ -1219,7 +1328,7 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
 
             {isExportMenuOpen && (
               <div
-                className="absolute right-0 mt-1 w-48 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl py-1 z-30 text-xs"
+                className="absolute right-0 mt-1 w-52 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl py-1 z-30 text-xs"
                 onMouseLeave={() => setIsExportMenuOpen(false)}
               >
                 <button
@@ -1241,6 +1350,16 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Export Data as CSV</span>
+                </button>
+                <button
+                  onClick={() => {
+                    handleExportJsonConfig();
+                    setIsExportMenuOpen(false);
+                  }}
+                  className="w-full text-left px-3 py-2 hover:bg-slate-850 flex items-center space-x-2 text-slate-200 cursor-pointer"
+                >
+                  <Code className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Download Config as JSON</span>
                 </button>
                 <button
                   onClick={() => {
@@ -1362,7 +1481,7 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
               className="w-full h-full bg-slate-900 border border-slate-800 rounded-xl p-6 flex flex-col shadow-inner relative overflow-hidden"
             >
               {/* Chart Header */}
-              <div className="mb-4 flex-shrink-0 flex items-start justify-between">
+              <div className="mb-3 flex-shrink-0 flex items-start justify-between">
                 <div>
                   <h3 className="text-base font-bold text-white tracking-tight">
                     {config.title || 'Data Visualization'}
@@ -1377,6 +1496,54 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Active Cross-Filter Banner */}
+              {config.crossFilter && (
+                <div className="mb-3 px-3 py-1.5 rounded-lg bg-indigo-950/60 border border-indigo-700/50 flex items-center justify-between text-xs text-indigo-200">
+                  <div className="flex items-center space-x-2">
+                    <Filter className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Cross-Filtered by <strong>{config.crossFilter.column}</strong>: <code>{String(config.crossFilter.value)}</code></span>
+                  </div>
+                  <button
+                    onClick={handleClearCrossFilter}
+                    className="text-[11px] font-medium text-indigo-300 hover:text-white underline cursor-pointer"
+                  >
+                    Clear Cross-Filter
+                  </button>
+                </div>
+              )}
+
+              {/* Active Drill-Down Breadcrumb Banner */}
+              {config.drillStack && config.drillStack.length > 0 && (
+                <div className="mb-3 px-3 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 flex items-center justify-between text-xs text-slate-300">
+                  <div className="flex items-center space-x-2">
+                    <span className="font-semibold text-slate-400">Drill-Down:</span>
+                    <span className="font-mono text-slate-200">
+                      {config.hierarchyDimensions?.[0] || 'Primary'} → {config.drillStack.map(d => d.value).join(' → ')} ({config.xAxis})
+                    </span>
+                  </div>
+                  <button
+                    onClick={handleDrillUp}
+                    className="flex items-center space-x-1 text-xs font-medium text-indigo-400 hover:text-indigo-300 cursor-pointer"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                    <span>Drill Up</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Educational Mode Student Guide Banner */}
+              {config.educationalMode && (
+                <div className="mb-3 p-3 rounded-xl bg-amber-950/30 border border-amber-800/40 text-xs text-amber-200 space-y-1">
+                  <div className="flex items-center space-x-1.5 font-semibold text-amber-400">
+                    <GraduationCap className="w-4 h-4" />
+                    <span>Student Educational Explanation</span>
+                  </div>
+                  <p className="text-slate-300 leading-relaxed">
+                    {EducationalExplanationService.getExplanation(config, activeSchemaColumns).whySelected}
+                  </p>
+                </div>
+              )}
 
               {/* Chart Render Area */}
               <div className="flex-1 w-full h-full min-h-[300px] flex items-center justify-center overflow-hidden">
@@ -1401,17 +1568,17 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
                 ) : config.chartType === 'kpi' ? (
                   <KpiCardView rows={effectiveQueryResult.rows} config={config} />
                 ) : config.chartType === 'bar' || config.chartType === 'grouped_bar' || config.chartType === 'stacked_bar' || config.chartType === 'percent_bar' ? (
-                  <BarChartView data={processedData} config={config} isHorizontal={false} />
+                  <BarChartView data={processedData} config={config} isHorizontal={false} onDataPointClick={handleDataPointClick} />
                 ) : config.chartType === 'horizontal_bar' ? (
-                  <BarChartView data={processedData} config={config} isHorizontal={true} />
+                  <BarChartView data={processedData} config={config} isHorizontal={true} onDataPointClick={handleDataPointClick} />
                 ) : config.chartType === 'line' ? (
                   <LineChartView data={processedData} config={config} />
                 ) : config.chartType === 'area' || config.chartType === 'stacked_area' ? (
                   <AreaChartView data={processedData} config={config} />
                 ) : config.chartType === 'pie' ? (
-                  <PieDonutView data={processedData} config={config} isDonut={false} />
+                  <PieDonutView data={processedData} config={config} isDonut={false} onDataPointClick={handleDataPointClick} />
                 ) : config.chartType === 'donut' ? (
-                  <PieDonutView data={processedData} config={config} isDonut={true} />
+                  <PieDonutView data={processedData} config={config} isDonut={true} onDataPointClick={handleDataPointClick} />
                 ) : config.chartType === 'scatter' ? (
                   <ScatterPlotView data={processedData} config={config} />
                 ) : config.chartType === 'histogram' ? (
@@ -1459,7 +1626,20 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
         savedList={savedVisualizations}
         onLoadVisualization={handleLoadSavedVisualization}
         onDeleteVisualization={handleDeleteSavedVisualization}
+        onDuplicateVisualization={handleDuplicateSavedVisualization}
+      />
+
+      {/* Presentation Mode Fullscreen Modal */}
+      <PresentationModeModal
+        isOpen={isPresentationOpen}
+        onClose={() => setIsPresentationOpen(false)}
+        config={config}
+        data={processedData}
+        columns={activeSchemaColumns}
+        rawRows={effectiveQueryResult?.rows || []}
+        sourceName={currentDbTable?.name || currentDataset?.name}
       />
     </div>
   );
 };
+

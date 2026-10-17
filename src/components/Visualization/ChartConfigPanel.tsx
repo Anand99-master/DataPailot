@@ -648,6 +648,17 @@ export const ChartConfigPanel: React.FC<ChartConfigPanelProps> = ({
                 </label>
               </div>
 
+              {/* Educational Mode Toggle */}
+              <label className="flex items-center space-x-2 text-amber-300 hover:text-amber-200 cursor-pointer pt-2 border-t border-slate-800/40 select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(config.educationalMode)}
+                  onChange={e => onChangeConfig({ ...config, educationalMode: e.target.checked })}
+                  className="w-3.5 h-3.5 rounded border-amber-700 bg-slate-950 text-amber-500 focus:ring-1 focus:ring-amber-500/40 focus:ring-offset-0 focus:outline-hidden cursor-pointer accent-amber-500"
+                />
+                <span className="font-medium text-xs">🎓 Student Educational Mode</span>
+              </label>
+
               {/* Safe NULL Handling Toggle */}
               <label className="flex items-center space-x-2 text-slate-400 hover:text-slate-300 cursor-pointer pt-2 border-t border-slate-800/40 select-none">
                 <input
@@ -659,9 +670,191 @@ export const ChartConfigPanel: React.FC<ChartConfigPanelProps> = ({
                 <span>Treat NULL values as 0</span>
               </label>
             </div>
+
+            {/* 8. Annotations & Reference Lines */}
+            <div className="space-y-2 pt-3 border-t border-slate-800/80">
+              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Target Lines & Annotations
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-slate-400 mb-1 text-[10px]">Target Value</label>
+                  <input
+                    type="number"
+                    value={config.annotations?.targetLineValue ?? ''}
+                    onChange={e => {
+                      const val = e.target.value !== '' ? parseFloat(e.target.value) : undefined;
+                      onChangeConfig({
+                        ...config,
+                        annotations: { ...config.annotations, targetLineValue: val }
+                      });
+                    }}
+                    placeholder="e.g. 100000"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-slate-200 text-xs focus:outline-hidden focus:border-indigo-500 hover:border-slate-700 transition-colors"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1 text-[10px]">Target Label</label>
+                  <input
+                    type="text"
+                    value={config.annotations?.targetLineLabel ?? ''}
+                    onChange={e =>
+                      onChangeConfig({
+                        ...config,
+                        annotations: { ...config.annotations, targetLineLabel: e.target.value }
+                      })
+                    }
+                    placeholder="Target Goal"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-slate-200 text-xs focus:outline-hidden focus:border-indigo-500 hover:border-slate-700 transition-colors"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-400 mb-1 text-[10px]">Chart Annotation Note</label>
+                <input
+                  type="text"
+                  value={config.annotations?.notes ?? ''}
+                  onChange={e =>
+                    onChangeConfig({
+                      ...config,
+                      annotations: { ...config.annotations, notes: e.target.value }
+                    })
+                  }
+                  placeholder="e.g. Sales campaign launched in Q2"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-slate-200 text-xs focus:outline-hidden focus:border-indigo-500 hover:border-slate-700 transition-colors"
+                />
+              </div>
+            </div>
+
+            {/* 9. Drill-Down Hierarchy Configuration */}
+            <div className="space-y-2 pt-3 border-t border-slate-800/80">
+              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Drill-Down Hierarchy
+              </label>
+
+              <div>
+                <label className="block text-slate-400 mb-1 text-[10px]">Sub-Dimension for Drill-Down</label>
+                <select
+                  value={config.hierarchyDimensions?.[1] || ''}
+                  onChange={e => {
+                    const subDim = e.target.value;
+                    const hierarchy = subDim ? [config.xAxis || '', subDim] : [];
+                    onChangeConfig({ ...config, hierarchyDimensions: hierarchy });
+                  }}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-slate-200 text-xs focus:outline-hidden focus:border-indigo-500 hover:border-slate-700 transition-colors cursor-pointer"
+                >
+                  <option value="">(None - Disable Drill-Down)</option>
+                  {categoricalColumns
+                    .filter(c => c.name !== config.xAxis)
+                    .map(col => (
+                      <option key={col.name} value={col.name}>
+                        {col.name} ({col.semanticType})
+                      </option>
+                    ))}
+                </select>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Clicking chart points will drill down from {config.xAxis || 'Primary'} to this sub-dimension.
+                </p>
+              </div>
+            </div>
+
+            {/* 10. Visualization Filters Builder */}
+            <div className="space-y-2 pt-3 border-t border-slate-800/80">
+              <div className="flex items-center justify-between">
+                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  Visualization Filters
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currentFilters = config.filters || [];
+                    const newFilter = {
+                      id: `flt_${Date.now()}`,
+                      column: columns[0]?.name || '',
+                      operator: 'equals' as const,
+                      value: ''
+                    };
+                    onChangeConfig({ ...config, filters: [...currentFilters, newFilter] });
+                  }}
+                  className="text-[10px] font-medium text-indigo-400 hover:text-indigo-300 transition-colors cursor-pointer"
+                >
+                  + Add Filter
+                </button>
+              </div>
+
+              {(!config.filters || config.filters.length === 0) ? (
+                <p className="text-[10px] text-slate-500 italic">No chart-level filters applied.</p>
+              ) : (
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {config.filters.map((f, idx) => (
+                    <div key={f.id} className="p-2 rounded bg-slate-950 border border-slate-800 space-y-1 text-xs">
+                      <div className="flex items-center justify-between">
+                        <select
+                          value={f.column}
+                          onChange={e => {
+                            const updated = [...config.filters!];
+                            updated[idx] = { ...updated[idx], column: e.target.value };
+                            onChangeConfig({ ...config, filters: updated });
+                          }}
+                          className="bg-slate-900 border border-slate-800 rounded px-1.5 py-0.5 text-[11px] text-slate-200"
+                        >
+                          {columns.map(c => (
+                            <option key={c.name} value={c.name}>{c.name}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updated = config.filters!.filter(item => item.id !== f.id);
+                            onChangeConfig({ ...config, filters: updated });
+                          }}
+                          className="text-slate-500 hover:text-rose-400 text-[10px] px-1 font-bold"
+                        >
+                          ✕
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1">
+                        <select
+                          value={f.operator}
+                          onChange={e => {
+                            const updated = [...config.filters!];
+                            updated[idx] = { ...updated[idx], operator: e.target.value as any };
+                            onChangeConfig({ ...config, filters: updated });
+                          }}
+                          className="bg-slate-900 border border-slate-800 rounded px-1.5 py-0.5 text-[11px] text-slate-200"
+                        >
+                          <option value="equals">Equals</option>
+                          <option value="not_equals">Not Equals</option>
+                          <option value="contains">Contains</option>
+                          <option value="greater_than">Greater Than (&gt;)</option>
+                          <option value="less_than">Less Than (&lt;)</option>
+                          <option value="between">Between</option>
+                        </select>
+
+                        <input
+                          type="text"
+                          value={f.value ?? ''}
+                          onChange={e => {
+                            const updated = [...config.filters!];
+                            updated[idx] = { ...updated[idx], value: e.target.value };
+                            onChangeConfig({ ...config, filters: updated });
+                          }}
+                          placeholder="Filter value..."
+                          className="bg-slate-900 border border-slate-800 rounded px-1.5 py-0.5 text-[11px] text-slate-200"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </>
         )}
       </div>
     </div>
   );
 };
+

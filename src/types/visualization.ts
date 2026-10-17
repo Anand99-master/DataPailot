@@ -75,6 +75,34 @@ export type ChartAggregation = AggregationType;
 export type SortOrder = 'none' | 'asc' | 'desc';
 export type ChartLimit = 'all' | 5 | 10 | 20 | 50 | 100;
 
+export interface AnnotationConfig {
+  targetLineValue?: number;
+  targetLineLabel?: string;
+  thresholdValue?: number;
+  thresholdLabel?: string;
+  notes?: string;
+}
+
+export interface FilterItem {
+  id: string;
+  column: string;
+  operator: 'equals' | 'not_equals' | 'contains' | 'greater_than' | 'less_than' | 'between' | 'in';
+  value: any;
+  secondValue?: any;
+}
+
+export interface DrillLevel {
+  column: string;
+  value: any;
+  parentDimension: string;
+}
+
+export interface CrossFilterState {
+  column: string;
+  value: any;
+  sourceChartTitle?: string;
+}
+
 export interface ChartConfig {
   chartType: ChartType;
   xAxis: string;
@@ -100,6 +128,14 @@ export interface ChartConfig {
   currencySymbol?: string;
   decimalPrecision?: number;
   dateFormat?: string;
+
+  // Visualization 2.0 extensions
+  annotations?: AnnotationConfig;
+  filters?: FilterItem[];
+  crossFilter?: CrossFilterState | null;
+  drillStack?: DrillLevel[];
+  educationalMode?: boolean;
+  hierarchyDimensions?: string[]; // e.g., ['region', 'city', 'customer']
 }
 
 export interface SavedVisualization {
@@ -107,11 +143,14 @@ export interface SavedVisualization {
   name: string;
   chartType: ChartType;
   sourceQueryId?: string;
+  sourceName?: string;
+  sourceType?: 'imported' | 'database' | 'query_result' | 'analysis';
   querySql?: string;
   dimensions: string[];
   measures: string[];
   config: ChartConfig;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface VisualizationInsight {
@@ -136,3 +175,4 @@ export interface ChartValidationResult {
   errors: string[];
   warnings: string[];
 }
+

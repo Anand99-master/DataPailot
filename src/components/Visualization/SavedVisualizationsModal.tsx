@@ -8,6 +8,7 @@ interface SavedVisualizationsModalProps {
   savedList: SavedVisualization[];
   onLoadVisualization: (saved: SavedVisualization) => void;
   onDeleteVisualization: (id: string) => void;
+  onDuplicateVisualization?: (saved: SavedVisualization) => void;
 }
 
 export const SavedVisualizationsModal: React.FC<SavedVisualizationsModalProps> = ({
@@ -15,7 +16,8 @@ export const SavedVisualizationsModal: React.FC<SavedVisualizationsModalProps> =
   onClose,
   savedList,
   onLoadVisualization,
-  onDeleteVisualization
+  onDeleteVisualization,
+  onDuplicateVisualization
 }) => {
   if (!isOpen) return null;
 
@@ -73,14 +75,24 @@ export const SavedVisualizationsModal: React.FC<SavedVisualizationsModalProps> =
                       onLoadVisualization(item);
                       onClose();
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center space-x-1"
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center space-x-1 cursor-pointer"
                   >
                     <span>Load</span>
                   </button>
 
+                  {onDuplicateVisualization && (
+                    <button
+                      onClick={() => onDuplicateVisualization(item)}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition-colors cursor-pointer"
+                      title="Duplicate chart configuration"
+                    >
+                      <span>Duplicate</span>
+                    </button>
+                  )}
+
                   <button
                     onClick={() => onDeleteVisualization(item.id)}
-                    className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-950/40 hover:text-rose-300 transition-colors"
+                    className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-950/40 hover:text-rose-300 transition-colors cursor-pointer"
                     title="Delete saved chart"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -94,3 +106,4 @@ export const SavedVisualizationsModal: React.FC<SavedVisualizationsModalProps> =
     </div>
   );
 };
+
