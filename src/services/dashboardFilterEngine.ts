@@ -190,6 +190,21 @@ export class DashboardFilterEngine {
         return `${safeColIdent} = ${num}`;
       }
 
+      case 'numeric_range': {
+        const min = filter.min !== undefined && filter.min !== null && filter.min !== '' ? Number(filter.min) : null;
+        const max = filter.max !== undefined && filter.max !== null && filter.max !== '' ? Number(filter.max) : null;
+        const clauses: string[] = [];
+
+        if (min !== null && !isNaN(min)) {
+          clauses.push(`${safeColIdent} >= ${min}`);
+        }
+        if (max !== null && !isNaN(max)) {
+          clauses.push(`${safeColIdent} <= ${max}`);
+        }
+
+        return clauses.length > 0 ? clauses.join(' AND ') : null;
+      }
+
       case 'date': {
         const val = filter.currentValue;
         if (!val || typeof val !== 'string') return null;

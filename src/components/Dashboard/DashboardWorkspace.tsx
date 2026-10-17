@@ -590,7 +590,9 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
     filterId: string,
     value: any,
     dateFrom?: string,
-    dateTo?: string
+    dateTo?: string,
+    min?: number | string,
+    max?: number | string
   ) => {
     if (!currentDashboard) return;
     const updatedFilters = currentDashboard.filters.map(f => {
@@ -599,7 +601,9 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
           ...f,
           currentValue: value,
           dateFrom: dateFrom !== undefined ? dateFrom : f.dateFrom,
-          dateTo: dateTo !== undefined ? dateTo : f.dateTo
+          dateTo: dateTo !== undefined ? dateTo : f.dateTo,
+          min: min !== undefined ? min : f.min,
+          max: max !== undefined ? max : f.max
         };
       }
       return f;

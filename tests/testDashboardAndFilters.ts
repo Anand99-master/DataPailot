@@ -850,10 +850,124 @@ export function runDashboardAndFilterTests(): { name: string; passed: boolean; e
       retrievedBlank !== null && retrievedBlank.name === 'Blank Dashboard Test'
     );
 
+    // DASHBOARD 2.0 TESTS
+    // 10. Ecommerce Starter Template
+    const ecommerceDash = DashboardTemplateService.instantiateTemplate('ecommerce', testDiscoveredTables);
+    assert(
+      'DASH-2.0-1: Ecommerce dashboard template instantiates with configured widgets',
+      ecommerceDash !== null && ecommerceDash.name === 'Ecommerce Dashboard' && ecommerceDash.widgets.length === 6
+    );
+
+    // 11. Marketing Starter Template
+    const marketingDash = DashboardTemplateService.instantiateTemplate('marketing', testDiscoveredTables);
+    assert(
+      'DASH-2.0-2: Marketing dashboard template instantiates with configured widgets',
+      marketingDash !== null && marketingDash.name === 'Marketing Dashboard' && marketingDash.widgets.length === 6
+    );
+
+    // 12. Student Analytics Starter Template
+    const studentDash = DashboardTemplateService.instantiateTemplate('student', testDiscoveredTables);
+    assert(
+      'DASH-2.0-3: Student Analytics dashboard template instantiates with configured widgets',
+      studentDash !== null && studentDash.name === 'Student Analytics Dashboard' && studentDash.widgets.length === 6
+    );
+
+    // 13. Empty Dashboard Template
+    const emptyDash = DashboardTemplateService.instantiateTemplate('empty', testDiscoveredTables);
+    assert(
+      'DASH-2.0-4: Empty dashboard template instantiates with 0 widgets',
+      emptyDash !== null && emptyDash.name === 'Empty Dashboard' && emptyDash.widgets.length === 0
+    );
+
+    // 14. KPI Card computation with target value & progress
+    const kpiSummaryWithTarget = VisualizationDataProcessor.computeKpi(
+      [{ revenue: 48100000 }],
+      'revenue',
+      {
+        chartType: 'kpi',
+        targetLineValue: 50000000,
+        numberFormat: 'currency',
+        currencySymbol: '₹',
+        decimalPrecision: 1
+      }
+    );
+    assert(
+      'DASH-2.0-5: KPI computation formats currency with ₹ and calculates target progress percent',
+      kpiSummaryWithTarget.formattedCurrent.includes('₹48.1M') &&
+      kpiSummaryWithTarget.targetProgressPercent !== null &&
+      Math.abs(kpiSummaryWithTarget.targetProgressPercent - 96.2) < 0.1
+    );
+
+    // 15. KPI Card does not invent comparison values when previous is missing
+    const kpiSingleRow = VisualizationDataProcessor.computeKpi(
+      [{ count: 120 }],
+      'count',
+      { chartType: 'kpi' }
+    );
+    assert(
+      'DASH-2.0-6: KPI card does not invent comparison values when only 1 row without prior is provided',
+      !kpiSingleRow.hasComparison && kpiSingleRow.change === null && kpiSingleRow.changePercent === null
+    );
+
+    // 16. Numeric Range Global Filter
+    const numericRangeFilter: DashboardFilter = {
+      id: 'filter_amount_range',
+      label: 'Amount Range',
+      targetColumn: 'amount',
+      type: 'numeric_range',
+      currentValue: '',
+      min: 100,
+      max: 5000
+    };
+    const widgetWithAmount: DashboardWidget = {
+      id: 'widget_orders',
+      title: 'Orders',
+      chartType: 'bar',
+      queryRef: {
+        type: 'raw_sql',
+        sql: 'SELECT order_id, amount FROM orders',
+        referencedColumns: ['order_id', 'amount']
+      },
+      chartConfig: {
+        chartType: 'bar',
+        xAxis: 'order_id',
+        yAxis: 'amount',
+        secondaryMeasures: [],
+        aggregation: 'none',
+        sortOrder: 'none',
+        sortBy: 'x',
+        limit: 'all',
+        title: 'Orders',
+        showLegend: true,
+        showDataLabels: false,
+        showGrid: true,
+        binCount: 10,
+        treatNullAsZero: true
+      },
+      size: { colSpan: 6 },
+      position: { order: 0 }
+    };
+    const augmentedNumeric = DashboardFilterEngine.applyFiltersToSql(
+      widgetWithAmount.queryRef.sql,
+      [numericRangeFilter],
+      widgetWithAmount,
+      [{ name: 'order_id', dataType: 'int' }, { name: 'amount', dataType: 'numeric' }]
+    );
+    assert(
+      'DASH-2.0-7: Numeric range filter applies safe min and max SQL condition',
+      augmentedNumeric.appliedFilterCount === 1 &&
+      augmentedNumeric.augmentedSql.includes('"amount" >= 100') &&
+      augmentedNumeric.augmentedSql.includes('"amount" <= 5000')
+    );
+
     // Clean up test dashboards
     DashboardService.deleteDashboard(templateDashboard.id);
     DashboardService.deleteDashboard(unmappedDashboard.id);
     DashboardService.deleteDashboard(blankDash.id);
+    DashboardService.deleteDashboard(ecommerceDash.id);
+    DashboardService.deleteDashboard(marketingDash.id);
+    DashboardService.deleteDashboard(studentDash.id);
+    DashboardService.deleteDashboard(emptyDash.id);
   } catch (err: any) {
     assert('PHASE-14-DASH-TMPL: Error in dashboard starter templates regression tests', false, err.message);
   }

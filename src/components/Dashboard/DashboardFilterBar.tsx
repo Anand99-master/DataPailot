@@ -15,7 +15,14 @@ import { DatabaseApiClient } from '../../services/databaseApi';
 
 interface DashboardFilterBarProps {
   filters: DashboardFilter[];
-  onUpdateFilter: (filterId: string, value: any, dateFrom?: string, dateTo?: string) => void;
+  onUpdateFilter: (
+    filterId: string,
+    value: any,
+    dateFrom?: string,
+    dateTo?: string,
+    min?: number | string,
+    max?: number | string
+  ) => void;
   onAddFilter: (newFilter: DashboardFilter) => void;
   onRemoveFilter: (filterId: string) => void;
   onClearAllFilters: () => void;
@@ -135,6 +142,7 @@ export const DashboardFilterBar: React.FC<DashboardFilterBarProps> = ({
 
   const hasActiveValues = filters.some(f => {
     if (f.type === 'date_range') return Boolean(f.dateFrom || f.dateTo);
+    if (f.type === 'numeric_range') return Boolean((f.min !== undefined && f.min !== '') || (f.max !== undefined && f.max !== ''));
     return f.currentValue && f.currentValue !== 'ALL';
   });
 
@@ -179,6 +187,26 @@ export const DashboardFilterBar: React.FC<DashboardFilterBarProps> = ({
                 onChange={e => onUpdateFilter(filter.id, e.target.value)}
                 className="bg-slate-900 border border-slate-700/60 rounded px-2 py-0.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 w-24"
               />
+            )}
+
+            {filter.type === 'numeric_range' && (
+              <div className="flex items-center space-x-1">
+                <input
+                  type="number"
+                  placeholder="Min"
+                  value={filter.min ?? ''}
+                  onChange={e => onUpdateFilter(filter.id, filter.currentValue, undefined, undefined, e.target.value, filter.max)}
+                  className="bg-slate-900 border border-slate-700/60 rounded px-1.5 py-0.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 w-16"
+                />
+                <span className="text-slate-400">→</span>
+                <input
+                  type="number"
+                  placeholder="Max"
+                  value={filter.max ?? ''}
+                  onChange={e => onUpdateFilter(filter.id, filter.currentValue, undefined, undefined, filter.min, e.target.value)}
+                  className="bg-slate-900 border border-slate-700/60 rounded px-1.5 py-0.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 w-16"
+                />
+              </div>
             )}
 
             {filter.type === 'date' && (
@@ -308,6 +336,36 @@ export const DashboardFilterBar: React.FC<DashboardFilterBarProps> = ({
               </button>
             </div>
 
+            {/* Quick Filter Presets */}
+            <div>
+              <label className="block text-[11px] font-medium text-slate-400 mb-1.5">
+                Quick Global Filter Presets
+              </label>
+              <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                {[
+                  { label: 'Date Range', col: 'created_at', type: 'date_range' as const },
+                  { label: 'Region', col: 'region', type: 'single_select' as const },
+                  { label: 'Category', col: 'category', type: 'single_select' as const },
+                  { label: 'Segment', col: 'segment', type: 'single_select' as const },
+                  { label: 'Channel', col: 'channel', type: 'single_select' as const },
+                  { label: 'Numeric Range', col: 'amount', type: 'numeric_range' as const }
+                ].map(preset => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setNewLabel(preset.label);
+                      setNewTargetCol(preset.col);
+                      setNewType(preset.type);
+                    }}
+                    className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded border border-slate-700/60 text-left transition-colors truncate"
+                  >
+                    + {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div>
               <label className="block text-[11px] font-medium text-slate-300 mb-1">
                 Filter Display Label
@@ -366,6 +424,7 @@ export const DashboardFilterBar: React.FC<DashboardFilterBarProps> = ({
               >
                 <option value="text">Text (Exact / Case)</option>
                 <option value="number">Number</option>
+                <option value="numeric_range">Numeric Range (Min → Max)</option>
                 <option value="date">Date</option>
                 <option value="date_range">Date Range (From → To)</option>
                 <option value="single_select">Single Select</option>

@@ -23,6 +23,9 @@ export interface KpiMetricSummary {
   changePercent: number | null;
   hasComparison: boolean;
   metricLabel: string;
+  targetValue?: number | null;
+  formattedTarget?: string;
+  targetProgressPercent?: number | null;
 }
 
 export class VisualizationDataProcessor {
@@ -452,7 +455,7 @@ export class VisualizationDataProcessor {
     columns: DetectedColumn[]
   ): KpiMetricSummary {
     const metricCol = config.yAxis || columns.find(c => c.isNumeric)?.name || (rows[0] ? Object.keys(rows[0])[0] : '');
-    return this.computeKpi(rows, metricCol);
+    return this.computeKpi(rows, metricCol, config);
   }
 
   /**
@@ -460,7 +463,8 @@ export class VisualizationDataProcessor {
    */
   public static computeKpi(
     rows: Record<string, unknown>[],
-    metricCol: string
+    metricCol: string,
+    config?: Partial<ChartConfig>
   ): KpiMetricSummary {
     const isAllRows = !metricCol || metricCol === '*' || metricCol === 'All Rows';
     const metricLabel = isAllRows ? 'ALL ROWS' : metricCol.replace(/_/g, ' ').toUpperCase();
@@ -523,15 +527,30 @@ export class VisualizationDataProcessor {
       }
     }
 
+    // Target value evaluation
+    const targetVal = config?.targetLineValue !== undefined && config.targetLineValue !== null
+      ? config.targetLineValue
+      : (config as any)?.targetValue !== undefined && (config as any).targetValue !== null
+      ? (config as any).targetValue
+      : null;
+
+    let targetProgressPercent: number | null = null;
+    if (currentVal !== null && targetVal !== null && targetVal !== 0) {
+      targetProgressPercent = (currentVal / targetVal) * 100;
+    }
+
     return {
       currentValue: currentVal,
-      formattedCurrent: this.formatNumber(currentVal),
+      formattedCurrent: this.formatNumber(currentVal, config),
       previousValue: prevVal,
-      formattedPrevious: this.formatNumber(prevVal),
+      formattedPrevious: this.formatNumber(prevVal, config),
       change,
       changePercent,
       hasComparison: prevVal !== null,
-      metricLabel: metricCol.replace(/_/g, ' ').toUpperCase()
+      metricLabel: (config?.title || metricCol || 'Metric').replace(/_/g, ' ').toUpperCase(),
+      targetValue: targetVal,
+      formattedTarget: targetVal !== null ? this.formatNumber(targetVal, config) : undefined,
+      targetProgressPercent
     };
   }
 

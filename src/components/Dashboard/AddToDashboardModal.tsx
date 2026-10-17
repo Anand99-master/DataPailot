@@ -8,7 +8,9 @@ import {
   TrendingUp,
   PieChart,
   Table as TableIcon,
-  Maximize2
+  Maximize2,
+  Sparkles,
+  Activity
 } from 'lucide-react';
 import { DashboardService } from '../../services/dashboardService';
 import { Dashboard, DashboardWidget } from '../../types/dashboard';
@@ -224,9 +226,12 @@ export const AddToDashboardModal: React.FC<AddToDashboardModalProps> = ({
                 { type: 'kpi', label: 'KPI Metric', icon: TrendingUp },
                 { type: 'bar', label: 'Bar Chart', icon: BarChart3 },
                 { type: 'line', label: 'Line Trend', icon: TrendingUp },
-                { type: 'pie', label: 'Pie / Donut', icon: PieChart },
                 { type: 'area', label: 'Area Chart', icon: BarChart3 },
-                { type: 'table', label: 'Data Table', icon: TableIcon }
+                { type: 'pie', label: 'Pie / Donut', icon: PieChart },
+                { type: 'scatter', label: 'Scatter', icon: Activity },
+                { type: 'histogram', label: 'Histogram', icon: BarChart3 },
+                { type: 'table', label: 'Data Table', icon: TableIcon },
+                { type: 'insight', label: 'Text / Insight', icon: Sparkles }
               ].map(item => {
                 const Icon = item.icon;
                 const active = selectedChartType === item.type;

@@ -1,9 +1,9 @@
-import { Dashboard, DashboardWidget } from '../types/dashboard';
+import { Dashboard, DashboardWidget, DashboardTemplateId } from '../types/dashboard';
 import { DiscoveredTable } from '../types/database';
 import { DashboardService } from './dashboardService';
 
 export interface TemplateDefinition {
-  id: 'sales' | 'customer' | 'product' | 'operations';
+  id: DashboardTemplateId;
   name: string;
   description: string;
   icon: string;
@@ -20,6 +20,69 @@ export interface TemplateDefinition {
 }
 
 export const DASHBOARD_TEMPLATES: TemplateDefinition[] = [
+  {
+    id: 'ecommerce',
+    name: 'Ecommerce Dashboard',
+    description: 'Online store analytics tracking gross merchandise value, order volume, average order value, customer acquisition, and product categories.',
+    icon: 'ShoppingCart',
+    category: 'Ecommerce & Retail',
+    widgets: [
+      {
+        title: 'Gross Revenue (GMV)',
+        description: 'Total revenue generated across all completed transactions',
+        chartType: 'kpi',
+        size: { colSpan: 3, height: 180 },
+        suggestedTableKeywords: ['order', 'sale', 'payment', 'transaction', 'revenue'],
+        suggestedMetricName: 'revenue',
+        defaultSqlPlaceholder: 'SELECT SUM(amount) AS gross_revenue FROM orders;'
+      },
+      {
+        title: 'Total Orders',
+        description: 'Total order volume fulfilled across all channels',
+        chartType: 'kpi',
+        size: { colSpan: 3, height: 180 },
+        suggestedTableKeywords: ['order', 'sale'],
+        suggestedMetricName: 'order_count',
+        defaultSqlPlaceholder: 'SELECT COUNT(*) AS total_orders FROM orders;'
+      },
+      {
+        title: 'Average Order Value (AOV)',
+        description: 'Mean revenue spent per completed order transaction',
+        chartType: 'kpi',
+        size: { colSpan: 3, height: 180 },
+        suggestedTableKeywords: ['order', 'sale'],
+        suggestedMetricName: 'avg_order_value',
+        defaultSqlPlaceholder: 'SELECT AVG(amount) AS average_order_value FROM orders;'
+      },
+      {
+        title: 'Active Shoppers',
+        description: 'Distinct customer count with recorded purchases',
+        chartType: 'kpi',
+        size: { colSpan: 3, height: 180 },
+        suggestedTableKeywords: ['customer', 'user', 'order'],
+        suggestedMetricName: 'active_customers',
+        defaultSqlPlaceholder: 'SELECT COUNT(DISTINCT customer_id) AS active_shoppers FROM orders;'
+      },
+      {
+        title: 'Daily / Monthly Order Trends',
+        description: 'E-commerce order volume and revenue progression over time',
+        chartType: 'line',
+        size: { colSpan: 8, height: 320 },
+        suggestedTableKeywords: ['order', 'sale'],
+        suggestedMetricName: 'order_trend',
+        defaultSqlPlaceholder: 'SELECT DATE_TRUNC(\'day\', created_at) AS day, COUNT(*) AS orders, SUM(amount) AS revenue FROM orders GROUP BY 1 ORDER BY 1;'
+      },
+      {
+        title: 'Sales by Product Category',
+        description: 'Share of revenue across product departments',
+        chartType: 'donut',
+        size: { colSpan: 4, height: 320 },
+        suggestedTableKeywords: ['product', 'category', 'order_item'],
+        suggestedMetricName: 'category_share',
+        defaultSqlPlaceholder: 'SELECT category, SUM(amount) AS revenue FROM order_items GROUP BY category ORDER BY revenue DESC;'
+      }
+    ]
+  },
   {
     id: 'sales',
     name: 'Sales Performance Dashboard',
@@ -190,6 +253,140 @@ export const DASHBOARD_TEMPLATES: TemplateDefinition[] = [
         defaultSqlPlaceholder: 'SELECT DATE_TRUNC(\'day\', timestamp) AS day, COUNT(*) AS count FROM event_logs GROUP BY 1 ORDER BY 1;'
       }
     ]
+  },
+  {
+    id: 'marketing',
+    name: 'Marketing Dashboard',
+    description: 'Campaign tracking, customer acquisition channels, lead generation, conversions, and ad spend efficiency.',
+    icon: 'Megaphone',
+    category: 'Marketing & Growth',
+    widgets: [
+      {
+        title: 'Total Campaign Spend',
+        description: 'Aggregate budget spent across advertising channels',
+        chartType: 'kpi',
+        size: { colSpan: 3, height: 180 },
+        suggestedTableKeywords: ['campaign', 'marketing', 'ad', 'spend'],
+        suggestedMetricName: 'total_spend',
+        defaultSqlPlaceholder: 'SELECT SUM(spend) AS total_spend FROM campaigns;'
+      },
+      {
+        title: 'Total Leads / Clicks',
+        description: 'Total prospective customers acquired through marketing touchpoints',
+        chartType: 'kpi',
+        size: { colSpan: 3, height: 180 },
+        suggestedTableKeywords: ['lead', 'click', 'campaign', 'traffic'],
+        suggestedMetricName: 'total_leads',
+        defaultSqlPlaceholder: 'SELECT COUNT(*) AS total_leads FROM leads;'
+      },
+      {
+        title: 'Customer Acquisition Cost (CAC)',
+        description: 'Average advertising cost required to acquire a customer',
+        chartType: 'kpi',
+        size: { colSpan: 3, height: 180 },
+        suggestedTableKeywords: ['campaign', 'marketing'],
+        suggestedMetricName: 'cac',
+        defaultSqlPlaceholder: 'SELECT (SUM(spend) / NULLIF(COUNT(DISTINCT customer_id), 0)) AS cac FROM campaign_conversions;'
+      },
+      {
+        title: 'Conversion Rate',
+        description: 'Percentage of prospects converting to paying accounts',
+        chartType: 'kpi',
+        size: { colSpan: 3, height: 180 },
+        suggestedTableKeywords: ['campaign', 'conversion'],
+        suggestedMetricName: 'conversion_rate',
+        defaultSqlPlaceholder: 'SELECT (COUNT(CASE WHEN converted THEN 1 END) * 100.0 / NULLIF(COUNT(*), 0)) AS conversion_rate FROM leads;'
+      },
+      {
+        title: 'Acquisition Channels Breakdown',
+        description: 'Lead and revenue distribution across channels',
+        chartType: 'bar',
+        size: { colSpan: 6, height: 320 },
+        suggestedTableKeywords: ['campaign', 'channel', 'lead'],
+        suggestedMetricName: 'channel_distribution',
+        defaultSqlPlaceholder: 'SELECT channel, COUNT(*) AS total_leads FROM campaigns GROUP BY channel ORDER BY total_leads DESC;'
+      },
+      {
+        title: 'Campaign Performance Timeline',
+        description: 'Timeline of marketing impressions, clicks, and conversions',
+        chartType: 'area',
+        size: { colSpan: 6, height: 320 },
+        suggestedTableKeywords: ['campaign', 'marketing', 'ad'],
+        suggestedMetricName: 'campaign_timeline',
+        defaultSqlPlaceholder: 'SELECT DATE_TRUNC(\'week\', created_at) AS week, SUM(clicks) AS clicks FROM campaigns GROUP BY 1 ORDER BY 1;'
+      }
+    ]
+  },
+  {
+    id: 'student',
+    name: 'Student Analytics Dashboard',
+    description: 'Academic performance monitoring for universities and schools: enrollment numbers, GPA distribution, pass rates, and course completions.',
+    icon: 'GraduationCap',
+    category: 'Education & Academics',
+    widgets: [
+      {
+        title: 'Total Enrolled Students',
+        description: 'Count of active enrolled student records',
+        chartType: 'kpi',
+        size: { colSpan: 3, height: 180 },
+        suggestedTableKeywords: ['student', 'enrollment', 'user'],
+        suggestedMetricName: 'student_count',
+        defaultSqlPlaceholder: 'SELECT COUNT(*) AS total_students FROM students;'
+      },
+      {
+        title: 'Average Grade / GPA',
+        description: 'Mean academic GPA or test score across active cohorts',
+        chartType: 'kpi',
+        size: { colSpan: 3, height: 180 },
+        suggestedTableKeywords: ['student', 'grade', 'score', 'gpa'],
+        suggestedMetricName: 'average_gpa',
+        defaultSqlPlaceholder: 'SELECT AVG(gpa) AS average_gpa FROM students;'
+      },
+      {
+        title: 'Overall Passing Rate',
+        description: 'Percentage of students meeting academic graduation or passing criteria',
+        chartType: 'kpi',
+        size: { colSpan: 3, height: 180 },
+        suggestedTableKeywords: ['student', 'grade', 'enrollment'],
+        suggestedMetricName: 'passing_rate',
+        defaultSqlPlaceholder: 'SELECT (COUNT(CASE WHEN grade >= 60 THEN 1 END) * 100.0 / NULLIF(COUNT(*), 0)) AS passing_rate FROM grades;'
+      },
+      {
+        title: 'Total Courses Offered',
+        description: 'Count of academic courses or degree modules available',
+        chartType: 'kpi',
+        size: { colSpan: 3, height: 180 },
+        suggestedTableKeywords: ['course', 'class', 'subject'],
+        suggestedMetricName: 'course_count',
+        defaultSqlPlaceholder: 'SELECT COUNT(*) AS total_courses FROM courses;'
+      },
+      {
+        title: 'Grade / Score Distribution',
+        description: 'Histogram of student scores across grade boundaries',
+        chartType: 'histogram',
+        size: { colSpan: 6, height: 320 },
+        suggestedTableKeywords: ['student', 'grade', 'score'],
+        suggestedMetricName: 'score_distribution',
+        defaultSqlPlaceholder: 'SELECT score FROM exam_results;'
+      },
+      {
+        title: 'Enrollment by Department / Major',
+        description: 'Student distribution across academic faculties and departments',
+        chartType: 'bar',
+        size: { colSpan: 6, height: 320 },
+        suggestedTableKeywords: ['student', 'department', 'major'],
+        suggestedMetricName: 'department_enrollment',
+        defaultSqlPlaceholder: 'SELECT department, COUNT(*) AS student_count FROM students GROUP BY department ORDER BY student_count DESC;'
+      }
+    ]
+  },
+  {
+    id: 'empty',
+    name: 'Empty Dashboard',
+    description: 'A clean, blank analytics canvas ready to populate with custom charts, KPIs, tables, and insight notes.',
+    icon: 'PlusSquare',
+    category: 'Custom & Blank',
+    widgets: []
   }
 ];
 
@@ -199,13 +396,13 @@ export class DashboardTemplateService {
    * Crucially, template widgets are created with placeholder state requiring real schema mapping.
    */
   public static instantiateTemplate(
-    templateId: 'sales' | 'customer' | 'product' | 'operations',
+    templateId: DashboardTemplateId | string,
     discoveredTables: DiscoveredTable[]
   ): Dashboard {
     const template = DASHBOARD_TEMPLATES.find(t => t.id === templateId) || DASHBOARD_TEMPLATES[0];
     const now = new Date().toISOString();
 
-    const widgets: DashboardWidget[] = template.widgets.map((w, idx) => {
+    const widgets: DashboardWidget[] = (template.widgets || []).map((w, idx) => {
       // Look for a table that matches any of the suggested keywords
       const matchedTable = discoveredTables.find(t =>
         w.suggestedTableKeywords.some(kw => t.name.toLowerCase().includes(kw))

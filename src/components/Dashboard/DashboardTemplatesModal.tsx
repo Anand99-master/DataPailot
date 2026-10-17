@@ -4,6 +4,10 @@ import {
   Users,
   Package,
   Activity,
+  ShoppingCart,
+  Megaphone,
+  GraduationCap,
+  PlusSquare,
   X,
   Sparkles,
   ArrowRight,
@@ -45,6 +49,14 @@ export const DashboardTemplatesModal: React.FC<DashboardTemplatesModalProps> = (
         return <Package className="w-5 h-5 text-amber-400" />;
       case 'Activity':
         return <Activity className="w-5 h-5 text-cyan-400" />;
+      case 'ShoppingCart':
+        return <ShoppingCart className="w-5 h-5 text-emerald-400" />;
+      case 'Megaphone':
+        return <Megaphone className="w-5 h-5 text-rose-400" />;
+      case 'GraduationCap':
+        return <GraduationCap className="w-5 h-5 text-blue-400" />;
+      case 'PlusSquare':
+        return <PlusSquare className="w-5 h-5 text-slate-400" />;
       default:
         return <TrendingUp className="w-5 h-5 text-emerald-400" />;
     }

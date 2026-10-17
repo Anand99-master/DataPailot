@@ -16,7 +16,9 @@ import {
   Percent,
   Compass,
   Settings2,
-  Eye
+  Eye,
+  Sparkles,
+  FileText
 } from 'lucide-react';
 import { DashboardWidget } from '../../types/dashboard';
 import { QueryResult } from '../../types/database';
@@ -73,7 +75,9 @@ const ALL_CHART_TYPES: { type: ChartType; label: string; icon: React.ComponentTy
   { type: 'treemap', label: 'Treemap', icon: Grid },
   { type: 'histogram', label: 'Histogram', icon: BarChart2 },
   { type: 'kpi', label: 'KPI Card', icon: TrendingUp },
-  { type: 'table', label: 'Table', icon: TableIcon }
+  { type: 'table', label: 'Table', icon: TableIcon },
+  { type: 'insight', label: 'Insight Card', icon: Sparkles },
+  { type: 'text', label: 'Text Card', icon: FileText }
 ];
 
 export const WidgetEditModal: React.FC<WidgetEditModalProps> = ({
@@ -412,7 +416,19 @@ export const WidgetEditModal: React.FC<WidgetEditModalProps> = ({
             </div>
 
             <div className="flex-1 w-full h-full min-h-[300px] relative bg-slate-900/40 border border-slate-800/80 rounded-xl p-4 flex flex-col justify-center">
-              {!activeResult || activeResult.rows.length === 0 ? (
+              {config.chartType === 'text' || config.chartType === 'insight' ? (
+                <div className="flex-1 flex flex-col p-6 bg-slate-950/60 rounded-xl border border-slate-800/80 justify-center">
+                  <div className="flex items-center space-x-2 text-indigo-400 mb-3">
+                    <Sparkles className="w-5 h-5 text-emerald-400" />
+                    <span className="text-sm font-semibold uppercase tracking-wider text-slate-200">
+                      {title || 'Key Insights'}
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">
+                    {description || config.notes || config.subtitle || 'Enter insightful analysis or takeaways in the widget title and description.'}
+                  </p>
+                </div>
+              ) : !activeResult || activeResult.rows.length === 0 ? (
                 <div className="text-center text-slate-400 text-xs">No data returned for this query.</div>
               ) : config.chartType === 'kpi' ? (
                 <KpiCardView rows={activeResult.rows} config={config} />

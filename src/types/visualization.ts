@@ -3,6 +3,8 @@ import { QueryResult } from './database';
 export type ChartType =
   | 'table'
   | 'kpi'
+  | 'text'
+  | 'insight'
   | 'bar'
   | 'horizontal_bar'
   | 'grouped_bar'
@@ -128,6 +130,8 @@ export interface ChartConfig {
   currencySymbol?: string;
   decimalPrecision?: number;
   dateFormat?: string;
+  targetLineValue?: number;
+  notes?: string;
 
   // Visualization 2.0 extensions
   annotations?: AnnotationConfig;

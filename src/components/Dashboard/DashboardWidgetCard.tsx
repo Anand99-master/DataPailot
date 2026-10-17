@@ -322,6 +322,31 @@ export const DashboardWidgetCard: React.FC<DashboardWidgetCardProps> = ({
 
   // Render Chart Visualization
   const renderChart = (isEnlarged = false) => {
+    const chartType = widget.chartType;
+
+    if (chartType === 'text' || chartType === 'insight') {
+      const insightText =
+        widget.description ||
+        widget.chartConfig.notes ||
+        widget.chartConfig.subtitle ||
+        (activeResult?.rows?.[0] ? String(Object.values(activeResult.rows[0])[0] || '') : '') ||
+        'Add analytical insights or observations for this dashboard.';
+
+      return (
+        <div className="flex-1 flex flex-col p-4 bg-slate-950/40 rounded-lg border border-slate-800/60 overflow-y-auto h-full justify-center">
+          <div className="flex items-center space-x-2 text-indigo-400 mb-2">
+            <TrendingUp className="w-4 h-4 text-emerald-400" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              {widget.title || 'Key Insight'}
+            </span>
+          </div>
+          <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">
+            {insightText}
+          </p>
+        </div>
+      );
+    }
+
     if (!activeResult || activeResult.rows.length === 0) {
       return (
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400">
@@ -331,8 +356,6 @@ export const DashboardWidgetCard: React.FC<DashboardWidgetCardProps> = ({
         </div>
       );
     }
-
-    const chartType = widget.chartType;
 
     switch (chartType) {
       case 'kpi':

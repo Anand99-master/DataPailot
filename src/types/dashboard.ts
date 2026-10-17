@@ -4,6 +4,7 @@ import { QueryResult } from './database';
 export type FilterType =
   | 'text'
   | 'number'
+  | 'numeric_range'
   | 'date'
   | 'date_range'
   | 'single_select'
@@ -19,6 +20,8 @@ export interface DashboardFilter {
   options?: string[]; // for select filters
   dateFrom?: string; // for date_range
   dateTo?: string;   // for date_range
+  min?: number | string; // for numeric_range
+  max?: number | string; // for numeric_range
 }
 
 export interface WidgetQueryReference {
@@ -95,8 +98,18 @@ export interface Dashboard {
   snapshotDate?: string;
 }
 
+export type DashboardTemplateId =
+  | 'ecommerce'
+  | 'sales'
+  | 'marketing'
+  | 'student'
+  | 'empty'
+  | 'customer'
+  | 'product'
+  | 'operations';
+
 export interface DashboardTemplate {
-  id: 'sales' | 'customer' | 'product' | 'operations';
+  id: DashboardTemplateId;
   name: string;
   description: string;
   suggestedWidgets: {
