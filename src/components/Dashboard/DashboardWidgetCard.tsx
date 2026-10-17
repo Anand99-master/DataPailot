@@ -25,13 +25,16 @@ import {
   Filter,
   GripVertical,
   Edit3,
+  Sparkles,
   X
 } from 'lucide-react';
 import { DashboardWidget, WidgetColSpan, WidgetPreset } from '../../types/dashboard';
 import { QueryResult } from '../../types/database';
+import { ChartType, ChartConfig } from '../../types/visualization';
 import { ColumnTypeDetector } from '../../services/columnTypeDetector';
 import { VisualizationDataProcessor } from '../../services/visualizationDataProcessor';
 import { VisualizationExportService } from '../../services/visualizationExportService';
+import { ChangeWidgetTypeModal } from './ChangeWidgetTypeModal';
 
 // Reusable Chart views
 import { KpiCardView } from '../Visualization/charts/KpiCardView';
@@ -65,6 +68,8 @@ interface DashboardWidgetCardProps {
   onResizeCustom?: (widgetId: string, size: { colSpan: number; height?: number; preset?: WidgetPreset }) => void;
   onDuplicateWidget?: (widgetId: string) => void;
   onUpdateTitle?: (widgetId: string, newTitle: string) => void;
+  onChangeWidgetType?: (widgetId: string, targetType: ChartType, adaptedConfig: ChartConfig) => void;
+  onConfigureWidget?: (widget: DashboardWidget) => void;
   onMoveWidget?: (widgetId: string, direction: 'prev' | 'next') => void;
   onEditQuery?: (sql: string) => void;
   onRepairWidget?: (widget: DashboardWidget) => void;
@@ -91,6 +96,8 @@ export const DashboardWidgetCard: React.FC<DashboardWidgetCardProps> = ({
   onResizeCustom,
   onDuplicateWidget,
   onUpdateTitle,
+  onChangeWidgetType,
+  onConfigureWidget,
   onMoveWidget,
   onEditQuery,
   onRepairWidget,
@@ -112,6 +119,7 @@ export const DashboardWidgetCard: React.FC<DashboardWidgetCardProps> = ({
   const [isExporting, setIsExporting] = useState(false);
   const [isEditingTitleModal, setIsEditingTitleModal] = useState(false);
   const [editTitleInput, setEditTitleInput] = useState(widget.title);
+  const [isChangeTypeModalOpen, setIsChangeTypeModalOpen] = useState(false);
 
   useEffect(() => {
     setEditTitleInput(widget.title);
@@ -153,7 +161,7 @@ export const DashboardWidgetCard: React.FC<DashboardWidgetCardProps> = ({
     // Use actual rendered dimensions if mounted, otherwise reliable default
     const menuWidth = menuEl ? menuEl.offsetWidth : 224;
     // Unconstrained content height (scrollHeight captures full content even when clamped by maxHeight style)
-    const naturalHeight = menuEl ? (menuEl.scrollHeight + 2) : 385;
+    const naturalHeight = menuEl ? (menuEl.scrollHeight + 2) : 440;
 
     const spaceBelow = window.innerHeight - buttonRect.bottom;
     const spaceAbove = buttonRect.top;
@@ -505,6 +513,50 @@ export const DashboardWidgetCard: React.FC<DashboardWidgetCardProps> = ({
       );
     }
 
+    const isMissingConfig =
+      chartType === 'kpi'
+        ? !widget.chartConfig.yAxis
+        : chartType === 'histogram'
+        ? !widget.chartConfig.xAxis && !widget.chartConfig.yAxis
+        : chartType === 'scatter'
+        ? !widget.chartConfig.xAxis || !widget.chartConfig.yAxis
+        : chartType === 'table'
+        ? false
+        : !widget.chartConfig.xAxis || !widget.chartConfig.yAxis;
+
+    if (isMissingConfig) {
+      return (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400">
+          <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-700/60 mb-2.5 text-amber-400">
+            <Sliders className="w-6 h-6" />
+          </div>
+          <p className="text-xs font-semibold text-slate-200">Visualization Needs Configuration</p>
+          <p className="text-[11px] text-slate-400 mt-1 max-w-xs leading-relaxed">
+            Please map the required field dimensions or select another visualization type.
+          </p>
+          <div className="mt-3.5 flex items-center space-x-2">
+            {onConfigureWidget && (
+              <button
+                type="button"
+                onClick={() => onConfigureWidget(widget)}
+                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-medium transition-colors flex items-center space-x-1.5 shadow-sm"
+              >
+                <Sliders className="w-3 h-3" />
+                <span>Configure Fields</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsChangeTypeModalOpen(true)}
+              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-medium transition-colors"
+            >
+              Change Type
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     switch (chartType) {
       case 'kpi':
         return <KpiCardView rows={activeResult.rows} config={widget.chartConfig} />;
@@ -852,6 +904,35 @@ export const DashboardWidgetCard: React.FC<DashboardWidgetCardProps> = ({
                       >
                         Reset Size (Default)
                       </button>
+                    </div>
+
+                    {/* Visualization Configuration Actions */}
+                    <div className="py-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMenuOpen(false);
+                          setIsChangeTypeModalOpen(true);
+                        }}
+                        className="w-full text-left px-3 py-1.5 text-slate-200 hover:bg-slate-800 flex items-center space-x-2 transition-colors"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Change Widget Type</span>
+                      </button>
+
+                      {onConfigureWidget && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsMenuOpen(false);
+                            onConfigureWidget(widget);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-slate-200 hover:bg-slate-800 flex items-center space-x-2 transition-colors"
+                        >
+                          <Sliders className="w-3.5 h-3.5 text-indigo-400" />
+                          <span>Configure Visualization</span>
+                        </button>
+                      )}
                     </div>
 
                     {/* Widget Operations */}
@@ -1233,6 +1314,20 @@ export const DashboardWidgetCard: React.FC<DashboardWidgetCardProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Change Widget Type Modal */}
+      {isChangeTypeModalOpen && (
+        <ChangeWidgetTypeModal
+          isOpen={isChangeTypeModalOpen}
+          widget={widget}
+          result={activeResult}
+          onClose={() => setIsChangeTypeModalOpen(false)}
+          onChangeType={(targetType, adaptedConfig) => {
+            onChangeWidgetType?.(widget.id, targetType, adaptedConfig);
+          }}
+          onOpenConfigure={onConfigureWidget ? () => onConfigureWidget(widget) : undefined}
+        />
       )}
     </>
   );

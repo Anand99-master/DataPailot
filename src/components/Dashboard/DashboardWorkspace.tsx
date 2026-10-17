@@ -52,10 +52,13 @@ import { DashboardTemplatesModal } from './DashboardTemplatesModal';
 import { DashboardAiBuilderModal } from './DashboardAiBuilderModal';
 import { DashboardInsightsDrawer } from './DashboardInsightsDrawer';
 import { AddToDashboardModal } from './AddToDashboardModal';
+import { WidgetEditModal } from './WidgetEditModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { PromptDialog } from '../common/PromptDialog';
 import { useCollaboration } from '../../context/CollaborationContext';
 import { CollaborationApiClient } from '../../services/collaborationApi';
+import { ChartType, ChartConfig } from '../../types/visualization';
+import { WidgetTypeSwitchService } from '../../services/widgetTypeSwitchService';
 
 interface DashboardWorkspaceProps {
   discoveredTables: DiscoveredTable[];
@@ -97,6 +100,8 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
   const [dashboardToDelete, setDashboardToDelete] = useState<{ id: string; name: string } | null>(null);
   const [dashboardToDuplicate, setDashboardToDuplicate] = useState<{ id: string; name: string } | null>(null);
   const [dashboardToRename, setDashboardToRename] = useState<{ id: string; name: string } | null>(null);
+  const [configuringWidget, setConfiguringWidget] = useState<DashboardWidget | null>(null);
+  const [toastMessage, setToastMessage] = useState<{ id: string; text: string; type?: 'success' | 'info' } | null>(null);
 
   // Inline editing
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -114,6 +119,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
 
   const isRefreshingRef = useRef(false);
   const filterDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const canvasRef = useRef<HTMLDivElement>(null);
 
@@ -122,6 +128,9 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
     return () => {
       if (filterDebounceTimerRef.current) {
         clearTimeout(filterDebounceTimerRef.current);
+      }
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
       }
     };
   }, []);
@@ -484,6 +493,48 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
       }
     });
     setDashboards(DashboardService.getDashboards());
+  };
+
+  const showToast = (text: string, type: 'success' | 'info' = 'success') => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage({ id: String(Date.now()), text, type });
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+    }, 3500);
+  };
+
+  const handleChangeWidgetType = (
+    widgetId: string,
+    targetType: ChartType,
+    adaptedConfig: ChartConfig
+  ) => {
+    if (!currentDashboard) return;
+    const widget = currentDashboard.widgets.find(w => w.id === widgetId);
+    if (!widget) return;
+
+    DashboardService.updateWidget(currentDashboard.id, widgetId, {
+      chartType: targetType,
+      chartConfig: adaptedConfig
+    });
+    setDashboards(DashboardService.getDashboards());
+
+    const typeDef = WidgetTypeSwitchService.getTypeDefinition(targetType);
+    const typeLabel = typeDef?.label || targetType;
+    showToast(`Widget type changed to ${typeLabel}.`);
+  };
+
+  const handleConfigureWidget = (widget: DashboardWidget) => {
+    setConfiguringWidget(widget);
+  };
+
+  const handleSaveConfiguredWidget = (updated: DashboardWidget) => {
+    if (!currentDashboard) return;
+    DashboardService.updateWidget(currentDashboard.id, updated.id, updated);
+    setDashboards(DashboardService.getDashboards());
+    setConfiguringWidget(null);
+    showToast('Visualization configuration updated.');
   };
 
   const handleRemoveWidget = (widgetId: string) => {
@@ -1150,6 +1201,8 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                   onResizeCustom={handleResizeCustom}
                   onDuplicateWidget={handleDuplicateWidget}
                   onUpdateTitle={handleUpdateWidgetTitle}
+                  onChangeWidgetType={handleChangeWidgetType}
+                  onConfigureWidget={handleConfigureWidget}
                   onMoveWidget={handleMoveWidget}
                   onDragStart={handleDragStart}
                   onDragOver={handleDragOver}
@@ -1261,6 +1314,29 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
         onConfirm={handleConfirmRename}
         onCancel={() => setDashboardToRename(null)}
       />
+
+      {/* Detailed Widget Visualization Configuration Modal */}
+      {configuringWidget && (
+        <WidgetEditModal
+          isOpen={Boolean(configuringWidget)}
+          widget={configuringWidget}
+          result={widgetResults.get(configuringWidget.id) || configuringWidget.cachedResult}
+          onClose={() => setConfiguringWidget(null)}
+          onSave={handleSaveConfiguredWidget}
+        />
+      )}
+
+      {/* Interactive Toast Notification */}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 right-6 z-50 flex items-center space-x-2.5 bg-slate-900 border border-emerald-500/70 shadow-2xl shadow-emerald-950/80 px-4 py-2.5 rounded-xl text-xs font-semibold text-emerald-300 animate-in slide-in-from-bottom-3 fade-in duration-200"
+        >
+          <Check className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+          <span>{toastMessage.text}</span>
+        </div>
+      )}
     </div>
   );
 };

@@ -72,6 +72,7 @@ import { runAiTimeoutAndPipelineResilienceTests } from './testAiTimeoutAndPipeli
 import { runAiV2LatencyOptimizationTests } from './testAiV2LatencyOptimization';
 import { runExcelImportAllAndNamingTests } from './testExcelImportAllAndNaming';
 import { runWidgetContextMenuTests } from './testWidgetContextMenuPositioning';
+import { runWidgetTypeSwitchingTests } from './testWidgetTypeSwitching';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -156,7 +157,8 @@ export const suites: TestGroup[] = [
   { name: '67. AI ASSISTANT TIMEOUT, COMPLEX ANALYTICAL REQUESTS & PIPELINE RESILIENCE MATRIX', runner: runAiTimeoutAndPipelineResilienceTests },
   { name: '68. AI ASSISTANT V2 LATENCY OPTIMIZATION, STAGE DECOUPLING & REGRESSION MATRIX', runner: runAiV2LatencyOptimizationTests },
   { name: '69. EXCEL IMPORT ALL WORKSHEETS, AUTOMATIC WORKSPACE NAMING & RESILIENCE MATRIX', runner: runExcelImportAllAndNamingTests },
-  { name: '70. DASHBOARD 2.0 WIDGET THREE-DOT CONTEXT MENU VIEWPORT-AWARE POSITIONING MATRIX', runner: runWidgetContextMenuTests }
+  { name: '70. DASHBOARD 2.0 WIDGET THREE-DOT CONTEXT MENU VIEWPORT-AWARE POSITIONING MATRIX', runner: runWidgetContextMenuTests },
+  { name: '71. DASHBOARD 2.0 CHANGE WIDGET TYPE & FIELD PRESERVATION MATRIX', runner: runWidgetTypeSwitchingTests }
 ];
 
 async function runAll() {
