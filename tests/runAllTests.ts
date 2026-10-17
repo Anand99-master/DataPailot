@@ -73,6 +73,7 @@ import { runAiV2LatencyOptimizationTests } from './testAiV2LatencyOptimization';
 import { runExcelImportAllAndNamingTests } from './testExcelImportAllAndNaming';
 import { runWidgetContextMenuTests } from './testWidgetContextMenuPositioning';
 import { runWidgetTypeSwitchingTests } from './testWidgetTypeSwitching';
+import { runVisualizationSchemaLoadingLifecycleTests } from './testVisualizationSchemaLoadingLifecycle';
 
 console.log('\n============================================================');
 console.log('DATAPILOT PHASE 8: AUTOMATED TEST SUITE & REGRESSION MATRIX');
@@ -158,7 +159,8 @@ export const suites: TestGroup[] = [
   { name: '68. AI ASSISTANT V2 LATENCY OPTIMIZATION, STAGE DECOUPLING & REGRESSION MATRIX', runner: runAiV2LatencyOptimizationTests },
   { name: '69. EXCEL IMPORT ALL WORKSHEETS, AUTOMATIC WORKSPACE NAMING & RESILIENCE MATRIX', runner: runExcelImportAllAndNamingTests },
   { name: '70. DASHBOARD 2.0 WIDGET THREE-DOT CONTEXT MENU VIEWPORT-AWARE POSITIONING MATRIX', runner: runWidgetContextMenuTests },
-  { name: '71. DASHBOARD 2.0 CHANGE WIDGET TYPE & FIELD PRESERVATION MATRIX', runner: runWidgetTypeSwitchingTests }
+  { name: '71. DASHBOARD 2.0 CHANGE WIDGET TYPE & FIELD PRESERVATION MATRIX', runner: runWidgetTypeSwitchingTests },
+  { name: '72. VISUALIZATION WORKSPACE SCHEMA LOADING STATE, LIFECYCLE & STALE OVERLAY PREVENTION MATRIX', runner: runVisualizationSchemaLoadingLifecycleTests }
 ];
 
 async function runAll() {

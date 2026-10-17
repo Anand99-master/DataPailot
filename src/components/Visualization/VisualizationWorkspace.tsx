@@ -49,6 +49,7 @@ import { VisualizationExportService } from '../../services/visualizationExportSe
 import { VisualizationQueryBuilder } from '../../services/visualizationQueryBuilder';
 import { EducationalExplanationService } from '../../services/educationalExplanationService';
 import { DatabaseApiClient } from '../../services/databaseApi';
+import { SchemaLoadingManager } from '../../services/schemaLoadingManager';
 import { ChartConfigPanel } from './ChartConfigPanel';
 import { InsightsDrawer } from './InsightsDrawer';
 import { SavedVisualizationsModal } from './SavedVisualizationsModal';
@@ -170,9 +171,20 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
     return importedDatasets.length > 0 ? importedDatasets[0].datasetId : null;
   });
 
-  // Table Details cache for active database table
+  // Table Details cache & schema loading state
   const [cachedTableDetails, setCachedTableDetails] = useState<Record<string, TableDetailsResult>>({});
   const [isLoadingTableDetails, setIsLoadingTableDetails] = useState(false);
+  const [schemaError, setSchemaError] = useState<string | null>(null);
+  const schemaLoadingManagerRef = useRef<SchemaLoadingManager>(new SchemaLoadingManager());
+
+  // Track component mount lifecycle to prevent async callbacks after unmount
+  useEffect(() => {
+    const manager = schemaLoadingManagerRef.current;
+    manager.setIsMounted(true);
+    return () => {
+      manager.setIsMounted(false);
+    };
+  }, []);
 
   // Query Execution State for Imported Datasets & Direct Database Tables
   const [internalQueryResult, setInternalQueryResult] = useState<QueryResult | null>(null);
@@ -263,42 +275,32 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
     return databaseTables.find(t => t.schema === schema && t.name === name) || databaseTables[0] || null;
   }, [databaseTables, selectedDbTableKey]);
 
-  // Fetch / Resolve current database table details
+  // Fetch / Resolve current database table details with token-based tracking & guaranteed cleanup
   useEffect(() => {
-    if (dataSourceMode !== 'database' || !currentDbTable) return;
-    const key = `${currentDbTable.schema}.${currentDbTable.name}`;
+    const manager = schemaLoadingManagerRef.current;
 
-    if (selectedTable && selectedTable.schema === currentDbTable.schema && selectedTable.name === currentDbTable.name) {
-      setCachedTableDetails(prev => ({ ...prev, [key]: selectedTable }));
-      return;
-    }
-
-    if (cachedTableDetails[key]) {
-      return;
-    }
-
-    let isCancelled = false;
-    setIsLoadingTableDetails(true);
-
-    DatabaseApiClient.getTableDetails(currentDbTable.schema, currentDbTable.name)
-      .then(details => {
-        if (!isCancelled && details) {
+    manager.loadTableSchema(
+      currentDbTable ? { schema: currentDbTable.schema, name: currentDbTable.name } : null,
+      selectedTable,
+      dataSourceMode,
+      (schema, name) => DatabaseApiClient.getTableDetails(schema, name),
+      {
+        onLoadingChange: (loading) => {
+          setIsLoadingTableDetails(loading);
+        },
+        onErrorChange: (err) => {
+          setSchemaError(err);
+        },
+        onSuccess: (key, details) => {
           setCachedTableDetails(prev => ({ ...prev, [key]: details }));
         }
-      })
-      .catch(err => {
-        console.error('Failed to load table details for visualization:', err);
-      })
-      .finally(() => {
-        if (!isCancelled) {
-          setIsLoadingTableDetails(false);
-        }
-      });
+      }
+    );
 
     return () => {
-      isCancelled = true;
+      manager.cancelPending(true);
     };
-  }, [dataSourceMode, currentDbTable, selectedTable]);
+  }, [dataSourceMode, currentDbTable?.schema, currentDbTable?.name, selectedTable]);
 
   // Sync selectedTable prop changes from parent
   useEffect(() => {
@@ -378,7 +380,7 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
   const activeDbTableDetails = useMemo<TableDetailsResult | null>(() => {
     if (!currentDbTable) return null;
     const key = `${currentDbTable.schema}.${currentDbTable.name}`;
-    return cachedTableDetails[key] || (selectedTable?.name === currentDbTable.name ? selectedTable : null);
+    return cachedTableDetails[key] || (selectedTable?.schema === currentDbTable.schema && selectedTable?.name === currentDbTable.name ? selectedTable : null);
   }, [currentDbTable, cachedTableDetails, selectedTable]);
 
   // Map columns to DetectedColumn[] format
@@ -1454,16 +1456,30 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
 
         {/* Center: Stage Canvas */}
         <div className="flex-1 flex flex-col h-full overflow-hidden p-4 min-w-0 relative">
-          {/* Query Loading Overlay */}
-          {(isQueryLoading || isLoadingTableDetails) && (
-            <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-20">
+          {/* Schema Loading Overlay: Dedicated and visible ONLY while table schema is actively being fetched */}
+          {isLoadingTableDetails && (
+            <div
+              id="vis-schema-loading-overlay"
+              data-testid="schema-loading-overlay"
+              className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-30"
+            >
+              <div className="flex items-center space-x-2.5 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 shadow-2xl text-slate-200 text-xs">
+                <Loader2 className="w-4 h-4 text-indigo-400 animate-spin" />
+                <span className="font-medium">Loading database table schema...</span>
+              </div>
+            </div>
+          )}
+
+          {/* Query Loading Overlay: Visible ONLY while analytical query is running and schema is NOT loading */}
+          {!isLoadingTableDetails && isQueryLoading && (
+            <div
+              id="vis-query-loading-overlay"
+              data-testid="query-loading-overlay"
+              className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-20 pointer-events-none"
+            >
               <div className="flex items-center space-x-2.5 px-4 py-2 rounded-xl bg-slate-900 border border-slate-800 shadow-xl text-slate-200 text-xs">
                 <Loader2 className="w-4 h-4 text-indigo-400 animate-spin" />
-                <span>
-                  {isLoadingTableDetails
-                    ? 'Loading database table schema...'
-                    : 'Querying and aggregating database table...'}
-                </span>
+                <span>Querying and aggregating database table...</span>
               </div>
             </div>
           )}
@@ -1471,6 +1487,11 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
           {activeViewMode === 'table' ? (
             effectiveQueryResult ? (
               <TableView columns={effectiveQueryResult.columns} rows={effectiveQueryResult.rows} />
+            ) : schemaError ? (
+              <div className="text-center p-8 max-w-md mx-auto text-rose-400 text-xs">
+                <AlertTriangle className="w-6 h-6 text-rose-400 mx-auto mb-2" />
+                {schemaError}
+              </div>
             ) : (
               <div className="text-center p-8 text-slate-400 text-xs">No tabular data to display.</div>
             )
@@ -1547,7 +1568,45 @@ export const VisualizationWorkspace: React.FC<VisualizationWorkspaceProps> = ({
 
               {/* Chart Render Area */}
               <div className="flex-1 w-full h-full min-h-[300px] flex items-center justify-center overflow-hidden">
-                {!validation.isValid ? (
+                {schemaError ? (
+                  <div className="text-center p-8 max-w-md">
+                    <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto mb-2" />
+                    <div className="text-sm font-semibold text-slate-200 mb-1">
+                      Database Table Schema Error
+                    </div>
+                    <p className="text-xs text-slate-400 mb-4">
+                      {schemaError}
+                    </p>
+                    {currentDbTable && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const key = `${currentDbTable.schema}.${currentDbTable.name}`;
+                          schemaLoadingManagerRef.current.invalidateTable(key);
+                          setCachedTableDetails(prev => {
+                            const copy = { ...prev };
+                            delete copy[key];
+                            return copy;
+                          });
+                          schemaLoadingManagerRef.current.loadTableSchema(
+                            { schema: currentDbTable.schema, name: currentDbTable.name },
+                            selectedTable,
+                            dataSourceMode,
+                            (schema, name) => DatabaseApiClient.getTableDetails(schema, name),
+                            {
+                              onLoadingChange: setIsLoadingTableDetails,
+                              onErrorChange: setSchemaError,
+                              onSuccess: (k, d) => setCachedTableDetails(prev => ({ ...prev, [k]: d }))
+                            }
+                          );
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium cursor-pointer transition-colors"
+                      >
+                        Retry Loading Schema
+                      </button>
+                    )}
+                  </div>
+                ) : !validation.isValid ? (
                   <div className="text-center p-8 max-w-md">
                     <AlertTriangle className="w-8 h-8 text-amber-400 mx-auto mb-2" />
                     <div className="text-sm font-semibold text-slate-200 mb-1">
