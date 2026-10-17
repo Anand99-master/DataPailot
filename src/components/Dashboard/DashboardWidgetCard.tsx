@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   MoreVertical,
   RefreshCw,
@@ -123,22 +124,169 @@ export const DashboardWidgetCard: React.FC<DashboardWidgetCardProps> = ({
 
   const cardRef = useRef<HTMLDivElement>(null);
   const chartContainerRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const menuPortalRef = useRef<HTMLDivElement>(null);
+
+  const [menuCoords, setMenuCoords] = useState<{
+    top: number;
+    left: number;
+    openUpward: boolean;
+    maxHeight: number;
+  } | null>(null);
 
   const activeResult = result || widget.cachedResult;
 
-  // Close dropdown menu on outside click
+  // Viewport-aware positioning calculation for widget context menu
+  const calculateMenuPosition = useCallback(() => {
+    if (!menuButtonRef.current) return null;
+    const buttonRect = menuButtonRef.current.getBoundingClientRect();
+
+    // If button has scrolled completely out of view, close menu
+    if (buttonRect.bottom < 0 || buttonRect.top > window.innerHeight) {
+      return null;
+    }
+
+    const menuEl = menuPortalRef.current;
+    const VIEWPORT_MARGIN = 10;
+    const GAP = 5;
+
+    // Use actual rendered dimensions if mounted, otherwise reliable default
+    const menuWidth = menuEl ? menuEl.offsetWidth : 224;
+    // Unconstrained content height (scrollHeight captures full content even when clamped by maxHeight style)
+    const naturalHeight = menuEl ? (menuEl.scrollHeight + 2) : 385;
+
+    const spaceBelow = window.innerHeight - buttonRect.bottom;
+    const spaceAbove = buttonRect.top;
+
+    // Minimum space needed below for the full menu to be visible without clipping
+    const neededSpaceBelow = naturalHeight + VIEWPORT_MARGIN + GAP;
+
+    let openUpward = false;
+    if (spaceBelow >= neededSpaceBelow) {
+      // Sufficient space below: open downward
+      openUpward = false;
+    } else if (spaceAbove >= naturalHeight + VIEWPORT_MARGIN + GAP) {
+      // Insufficient space below, but sufficient space above: open upward
+      openUpward = true;
+    } else {
+      // In very constrained viewports where neither side fits completely, open on whichever side has more space
+      openUpward = spaceAbove > spaceBelow;
+    }
+
+    // Maximum height that can fit inside the viewport with safety margins
+    const maxViewportHeight = Math.max(160, window.innerHeight - (2 * VIEWPORT_MARGIN));
+    const maxHeight = Math.min(naturalHeight, maxViewportHeight);
+
+    let top: number;
+    if (openUpward) {
+      // Position above the button: bottom of menu touches GAP above buttonRect.top
+      top = buttonRect.top - GAP - naturalHeight;
+      // Do not allow the top of the menu to be clipped by the top of the viewport
+      if (top < VIEWPORT_MARGIN) {
+        top = VIEWPORT_MARGIN;
+      }
+      // Keep menu within the viewport bottom
+      if (top + maxHeight > window.innerHeight - VIEWPORT_MARGIN) {
+        top = Math.max(VIEWPORT_MARGIN, window.innerHeight - VIEWPORT_MARGIN - maxHeight);
+      }
+    } else {
+      // Position below the button: top of menu touches GAP below buttonRect.bottom
+      top = buttonRect.bottom + GAP;
+      // If bottom of menu would overflow viewport bottom, shift upward or clamp
+      if (top + maxHeight > window.innerHeight - VIEWPORT_MARGIN) {
+        top = Math.max(VIEWPORT_MARGIN, window.innerHeight - VIEWPORT_MARGIN - maxHeight);
+      }
+    }
+
+    // Anchor horizontally to button's right edge
+    let left = buttonRect.right - menuWidth;
+    // Keep safe margin from right viewport edge
+    if (left + menuWidth > window.innerWidth - VIEWPORT_MARGIN) {
+      left = window.innerWidth - menuWidth - VIEWPORT_MARGIN;
+    }
+    // Keep safe margin from left viewport edge
+    if (left < VIEWPORT_MARGIN) {
+      left = VIEWPORT_MARGIN;
+    }
+
+    return {
+      top: Math.round(top),
+      left: Math.round(left),
+      openUpward,
+      maxHeight: Math.round(maxHeight)
+    };
+  }, []);
+
+  const updateMenuPosition = useCallback(() => {
+    const coords = calculateMenuPosition();
+    if (!coords) {
+      setIsMenuOpen(false);
+      return;
+    }
+    setMenuCoords(prev => {
+      if (
+        prev &&
+        prev.top === coords.top &&
+        prev.left === coords.left &&
+        prev.openUpward === coords.openUpward &&
+        prev.maxHeight === coords.maxHeight
+      ) {
+        return prev;
+      }
+      return coords;
+    });
+  }, [calculateMenuPosition]);
+
+  // Update position on open, scroll, resize, escape, outside click
   useEffect(() => {
+    if (!isMenuOpen) {
+      setMenuCoords(null);
+      return;
+    }
+
+    updateMenuPosition();
+
+    const handleScrollOrResize = () => {
+      updateMenuPosition();
+    };
+
     const handleOutsideClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        menuPortalRef.current &&
+        !menuPortalRef.current.contains(target) &&
+        menuButtonRef.current &&
+        !menuButtonRef.current.contains(target)
+      ) {
         setIsMenuOpen(false);
       }
     };
-    if (isMenuOpen) {
-      document.addEventListener('mousedown', handleOutsideClick);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMenuOpen(false);
+      }
+    };
+
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    document.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+      document.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMenuOpen, updateMenuPosition]);
+
+  // Re-measure after portal DOM render for exact layout sizing
+  useLayoutEffect(() => {
+    if (isMenuOpen && menuPortalRef.current) {
+      updateMenuPosition();
     }
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [isMenuOpen]);
+  }, [isMenuOpen, updateMenuPosition]);
 
   // Handle Fullscreen Escape key
   useEffect(() => {
@@ -612,19 +760,52 @@ export const DashboardWidgetCard: React.FC<DashboardWidgetCardProps> = ({
               </button>
 
               {/* Dropdown Menu Trigger */}
-              <div className="relative" ref={menuRef}>
+              <div className="relative">
                 <button
+                  ref={menuButtonRef}
                   type="button"
-                  onClick={() => setIsMenuOpen(prev => !prev)}
-                  className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-800 transition-colors"
+                  onClick={e => {
+                    e.stopPropagation();
+                    if (!isMenuOpen) {
+                      const coords = calculateMenuPosition();
+                      if (coords) {
+                        setMenuCoords(coords);
+                      }
+                      setIsMenuOpen(true);
+                    } else {
+                      setIsMenuOpen(false);
+                    }
+                  }}
+                  className={`p-1.5 rounded-md transition-colors ${
+                    isMenuOpen
+                      ? 'bg-slate-800 text-white'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
                   title="More actions"
+                  aria-label="More actions"
+                  aria-expanded={isMenuOpen}
+                  aria-haspopup="true"
                 >
                   <MoreVertical className="w-3.5 h-3.5" />
                 </button>
 
-                {/* Dropdown Menu */}
-                {isMenuOpen && (
-                  <div className="absolute right-0 top-full mt-1 w-52 bg-slate-900 border border-slate-700 rounded-lg shadow-2xl py-1.5 z-40 text-xs divide-y divide-slate-800 animate-in fade-in zoom-in-95">
+                {/* Viewport-aware Portal Dropdown Menu */}
+                {isMenuOpen && menuCoords && typeof document !== 'undefined' && createPortal(
+                  <div
+                    ref={menuPortalRef}
+                    data-testid="widget-context-menu"
+                    style={{
+                      position: 'fixed',
+                      top: `${menuCoords.top}px`,
+                      left: `${menuCoords.left}px`,
+                      maxHeight: `${menuCoords.maxHeight}px`,
+                      zIndex: 9999
+                    }}
+                    className={`w-56 bg-slate-900 border border-slate-700/80 rounded-lg shadow-2xl py-1.5 text-xs divide-y divide-slate-800 overflow-y-auto animate-in fade-in zoom-in-95 pointer-events-auto transition-transform ${
+                      menuCoords.openUpward ? 'origin-bottom-right' : 'origin-top-right'
+                    }`}
+                    onClick={e => e.stopPropagation()}
+                  >
                     {/* Size Presets */}
                     <div className="p-2">
                       <div className="text-[10px] uppercase font-semibold text-slate-400 tracking-wider mb-1.5 px-1">
@@ -750,7 +931,7 @@ export const DashboardWidgetCard: React.FC<DashboardWidgetCardProps> = ({
                       </button>
                     </div>
 
-                    {/* Remove Action */}
+                    {/* Delete Widget Action */}
                     {onRemoveWidget && (
                       <div className="py-1">
                         <button
@@ -762,11 +943,12 @@ export const DashboardWidgetCard: React.FC<DashboardWidgetCardProps> = ({
                           className="w-full text-left px-3 py-1.5 text-rose-300 hover:bg-rose-950/40 hover:text-rose-200 flex items-center space-x-2"
                         >
                           <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                          <span>Remove Widget</span>
+                          <span>Delete Widget</span>
                         </button>
                       </div>
                     )}
-                  </div>
+                  </div>,
+                  document.body
                 )}
               </div>
             </div>
