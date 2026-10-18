@@ -49,6 +49,31 @@ services:
     networks:
       - datapilot_net
 
+  analytics:
+    build:
+      context: ./services/analytics
+      dockerfile: Dockerfile
+    container_name: datapilot_analytics
+    restart: unless-stopped
+    env_file:
+      - path: .env.docker
+        required: false
+    environment:
+      - PORT=8000
+      - HOST=0.0.0.0
+      - ANALYTICS_INTERNAL_SECRET=${ANALYTICS_INTERNAL_SECRET:-}
+      - ANALYTICS_MAX_ROWS=${ANALYTICS_MAX_ROWS:-100000}
+      - ANALYTICS_MAX_COLUMNS=${ANALYTICS_MAX_COLUMNS:-500}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - datapilot_net
+
+
 volumes:
   postgres_data:
     driver: local

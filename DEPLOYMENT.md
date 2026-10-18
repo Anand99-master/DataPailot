@@ -64,3 +64,45 @@ In Docker, the container entrypoint (`docker-entrypoint.sh`) automatically valid
 ## 9. Troubleshooting & Backup
 - **Backup**: Take a consistent `pg_dump` snapshot prior to major migrations.
 - **Logs**: Structured JSON output streamed to `stdout`/`stderr`.
+
+## 10. Python Analytics Microservice (Phase 1)
+The Python Analytics Microservice provides deterministic statistical profiling and analytics computations using Python 3.11, FastAPI, pandas, and NumPy.
+
+### Security & Network Isolation
+- **No Public Port Exposure**: The service runs on port `8000` inside the internal Docker bridge network (`datapilot_net`). It is never published to the host (`ports:` is intentionally omitted in `docker-compose.yml`).
+- **Internal Shared-Secret Authentication**: All analytical endpoints (`/api/v1/profile`) require the `X-Internal-Secret` header matching `ANALYTICS_INTERNAL_SECRET`. Comparisons use constant-time `secrets.compare_digest`.
+- **Fail-Secure**: If `ANALYTICS_INTERNAL_SECRET` is unset, the service rejects all analytical requests with HTTP 401. Secrets are never hardcoded or printed in logs.
+- **Resource Limits**: Pydantic models enforce limits (`ANALYTICS_MAX_ROWS` default 100,000, `ANALYTICS_MAX_COLUMNS` default 500).
+
+### Building the Analytics Image
+To build the analytics Docker image:
+```bash
+docker build -t datapilot-analytics:latest services/analytics
+```
+
+### Running Tests Locally
+To execute the pytest test suite covering descriptive statistics, quantiles, outliers, correlations, error cases, and security:
+```bash
+pytest services/analytics/tests
+```
+
+### Verifying Container Health Without Public Ports
+Because port `8000` is isolated inside the Docker network, verify its health using container-internal execution or internal network requests:
+
+1. **Inside running container via Docker Compose**:
+   ```bash
+   docker compose exec analytics python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/health/ready').read().decode())"
+   ```
+
+2. **Via isolated one-off container**:
+   ```bash
+   docker run --rm -d --name test_analytics -e ANALYTICS_INTERNAL_SECRET=test-key datapilot-analytics:latest
+   docker exec test_analytics python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/health/ready').read().decode())"
+   docker stop test_analytics
+   ```
+
+3. **Via internal bridge network**:
+   ```bash
+   docker run --rm --network datapilot_net curlimages/curl:latest -s http://analytics:8000/health/live
+   ```
+

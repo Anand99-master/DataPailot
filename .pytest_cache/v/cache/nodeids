@@ -1,0 +1,19 @@
+[
+  "services/analytics/tests/test_health.py::test_health_live_endpoint",
+  "services/analytics/tests/test_health.py::test_health_ready_endpoint",
+  "services/analytics/tests/test_profiler.py::test_constant_numeric_columns",
+  "services/analytics/tests/test_profiler.py::test_correlation_matrix",
+  "services/analytics/tests/test_profiler.py::test_empty_dataset",
+  "services/analytics/tests/test_profiler.py::test_invalid_mixed_types_coerced",
+  "services/analytics/tests/test_profiler.py::test_non_finite_numeric_values",
+  "services/analytics/tests/test_profiler.py::test_null_and_missing_values",
+  "services/analytics/tests/test_profiler.py::test_outlier_detection_iqr",
+  "services/analytics/tests/test_profiler.py::test_resource_limits_exceeded",
+  "services/analytics/tests/test_profiler.py::test_single_sample_and_all_null",
+  "services/analytics/tests/test_profiler.py::test_standard_numeric_profiling",
+  "services/analytics/tests/test_profiler.py::test_validation_errors_malformed_payload",
+  "services/analytics/tests/test_security.py::test_invalid_auth_header_rejected",
+  "services/analytics/tests/test_security.py::test_missing_auth_header_rejected",
+  "services/analytics/tests/test_security.py::test_unconfigured_secret_rejects_all",
+  "services/analytics/tests/test_security.py::test_valid_auth_header_accepted"
+]
