@@ -17,7 +17,7 @@
 ![Node](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
 [![License](https://img.shields.io/badge/license-see_notice-lightgrey)](docs/LICENSE_NOTICE.md)
 
-[Overview](#overview) · [Demo gallery](#demo-gallery) · [Features](#what-datapilot-can-do) · [Architecture](#architecture) · [Setup](#local-development) · [Testing](#testing--qa)
+[Overview](#overview) · [Screenshots](#product-screenshots) · [Demo gallery](#demo-gallery) · [Features](#what-datapilot-can-do) · [Architecture](#architecture) · [Setup](#local-development) · [Testing](#testing--qa)
 
 </div>
 
@@ -53,6 +53,84 @@ flowchart LR
   class A,D,F primary
   class B,C,E accent
 ```
+
+
+## Product Screenshots
+
+Actual DataPilot interface captures from October 2026. Click an image to inspect it at full size. These examples use development/demo workflows and may reflect earlier builds.
+
+### AI-powered SQL workspace
+
+[![AI-powered SQL workspace](docs/Screenshot%202026-10-14%20115507.png) ](docs/Screenshot%202026-10-14%20115507.png)
+
+Natural-language sales and profit analysis with generated SQL and query results.
+
+<details>
+<summary><b>Data cleaning and transformation</b></summary>
+
+Cleaning workspace, quality scores, transformation preview and export controls.
+
+[![Data cleaning and transformation](docs/Screenshot%202026-10-06%20180326.png)](docs/Screenshot%202026-10-06%20180326.png)
+
+</details>
+
+<details>
+<summary><b>Visual analytics</b></summary>
+
+Chart configuration and KPI visualization.
+
+[![Visual analytics](docs/Screenshot%202026-10-06%20180220.png)](docs/Screenshot%202026-10-06%20180220.png)
+
+</details>
+
+<details>
+<summary><b>Database connectivity</b></summary>
+
+Saved database connection profiles.
+
+[![Database connectivity](docs/Screenshot%202026-10-06%20175658.png)](docs/Screenshot%202026-10-06%20175658.png)
+
+</details>
+
+<details>
+<summary><b>Guided analysis toolkit</b></summary>
+
+Visual query-building operations.
+
+[![Guided analysis toolkit](docs/Screenshot%202026-10-06%20175800.png)](docs/Screenshot%202026-10-06%20175800.png)
+
+</details>
+
+<details>
+<summary><b>Generated SQL preview</b></summary>
+
+Month-over-month analytical query preview.
+
+[![Generated SQL preview](docs/Screenshot%202026-10-06%20175912.png)](docs/Screenshot%202026-10-06%20175912.png)
+
+</details>
+
+<details>
+<summary><b>Dashboard builder</b></summary>
+
+Dashboard creation, templates and AI-assisted entry points.
+
+[![Dashboard builder](docs/Screenshot%202026-10-06%20180229.png)](docs/Screenshot%202026-10-06%20180229.png)
+
+</details>
+
+<details>
+<summary><b>SQL editor</b></summary>
+
+SQL editor and tabular query results.
+
+[![SQL editor](docs/Screenshot%202026-10-06%20175746.png)](docs/Screenshot%202026-10-06%20175746.png)
+
+</details>
+
+[Browse all uploaded screenshots](https://github.com/Anand99-master/DataPailot/tree/main/docs)
+
+---
 
 ## Demo Gallery
 
