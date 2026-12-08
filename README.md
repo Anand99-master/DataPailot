@@ -1,38 +1,119 @@
 <div align="center">
 
-# DataPilot — AI Data Analysis Workspace
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:101B35,50:2563EB,100:06B6D4&height=210&section=header&text=DataPilot&fontSize=64&fontColor=FFFFFF&fontAlignY=37&desc=AI%20Data%20Analysis%20Workspace&descAlignY=62&descSize=20" width="100%" alt="DataPilot — AI Data Analysis Workspace" />
 
-<a href="https://github.com/Anand99-master/DataPailot">
-  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&size=24&duration=2800&pause=900&color=4F8CFF&center=true&vCenter=true&width=760&lines=Connect+%E2%80%A2+Explore+%E2%80%A2+Analyze+%E2%80%A2+Visualize;SQL+%2B+AI+%2B+Data+Cleaning+in+One+Workspace;From+Raw+Data+to+Actionable+Insights" alt="DataPilot animated tagline" />
-</a>
+<img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&size=20&duration=2800&pause=900&color=4F8CFF&center=true&vCenter=true&width=760&lines=Connect+%E2%80%A2+Clean+%E2%80%A2+Query+%E2%80%A2+Visualize;Your+Data.+One+Workspace.;SQL+%2B+AI+%2B+Business+Intelligence" alt="DataPilot animated tagline" />
 
-> A full-stack workspace for working with data from ingestion and quality analysis through SQL, visualization, dashboards, and AI-assisted analytics.
+**From raw data to actionable insights — in one workspace.**
+
+[![Watch demo](https://img.shields.io/badge/WATCH_PRODUCT_DEMO-2563EB?style=for-the-badge&logo=googledrive&logoColor=white)](https://drive.google.com/file/d/1OOLWjOsNr7iq_F6B2myGEVl2RjXU0zLa/view)
+[![Quick start](https://img.shields.io/badge/QUICK_START-0891B2?style=for-the-badge&logo=gnubash&logoColor=white)](#local-development)
+[![Documentation](https://img.shields.io/badge/DOCUMENTATION-334155?style=for-the-badge&logo=readthedocs&logoColor=white)](PROJECT_DOCUMENTATION.md)
+
+[![Version](https://img.shields.io/badge/version-1.0.0-2563EB)](CHANGELOG.md)
+![Status](https://img.shields.io/badge/status-release_candidate-F59E0B)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)
+![Node](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
+[![License](https://img.shields.io/badge/license-see_notice-lightgrey)](docs/LICENSE_NOTICE.md)
+
+[Overview](#overview) · [Demo gallery](#demo-gallery) · [Features](#what-datapilot-can-do) · [Architecture](#architecture) · [Setup](#local-development) · [Testing](#testing--qa)
 
 </div>
 
-[![Version](https://img.shields.io/badge/version-1.0.0-informational)](https://github.com/Anand99-master/DataPailot)
-[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.5.0-339933)](https://nodejs.org/)
-[![React](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6)](https://www.typescriptlang.org/)
-[![License](https://img.shields.io/badge/license-see%20notice-lightgrey)](docs/LICENSE_NOTICE.md)
+---
 
 ## Overview
 
-**DataPilot** is a full-stack AI data analysis workspace built to bring common data-analysis workflows into one application.
+**DataPilot** is a full-stack analytics workspace that unifies database exploration, SQL development, data preparation, visualization, dashboards and AI-assisted analysis.
 
-It combines database connectivity, SQL development, data import, profiling, cleaning and transformation, visualization, dashboards, reporting, authentication, and AI-assisted analysis in a single workspace.
+<table>
+<tr>
+<td align="center" width="25%"><h2>5</h2><b>Database adapters</b><br/>PostgreSQL, MySQL, SQLite, SQL Server, Oracle</td>
+<td align="center" width="25%"><h2>3</h2><b>Import formats</b><br/>CSV, Excel, JSON</td>
+<td align="center" width="25%"><h2>6</h2><b>Visualization types</b><br/>Bar, line, pie, area, scatter, KPI</td>
+<td align="center" width="25%"><h2>AI</h2><b>Gemini assistant</b><br/>Schema-aware SQL and insights</td>
+</tr>
+</table>
 
-### The workflow
+> [!NOTE]
+> DataPilot is a portfolio release candidate. Production security, scalability and deployment validation are ongoing. Use synthetic or non-sensitive data for demonstrations.
 
-**Import / Connect → Profile → Clean → Transform → Query → Analyze → Visualize → Dashboard / Report**
+### End-to-end analytics workflow
 
-The project is designed to demonstrate practical full-stack engineering, database integration, data-analysis workflows, security controls, and deployment practices.
+```mermaid
+flowchart LR
+  A["Import / Connect"] --> B["Profile"]
+  B --> C["Clean / Transform"]
+  C --> D["SQL / AI Analysis"]
+  D --> E["Visualize"]
+  E --> F["Dashboard / Report"]
+  classDef primary fill:#1d4ed8,stroke:#60a5fa,color:#fff
+  classDef accent fill:#0e7490,stroke:#22d3ee,color:#fff
+  class A,D,F primary
+  class B,C,E accent
+```
+
+## Demo Gallery
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### Full product demonstration
+Explore the recorded end-to-end product walkthrough.
+
+[![Watch](https://img.shields.io/badge/PLAY_FULL_DEMO-2563EB?style=for-the-badge&logo=googledrive&logoColor=white)](https://drive.google.com/file/d/1OOLWjOsNr7iq_F6B2myGEVl2RjXU0zLa/view)
+
+</td>
+<td width="50%" valign="top">
+
+### Project explanation
+Understand the purpose and workflow of DataPilot.
+
+[![Watch](https://img.shields.io/badge/WATCH_EXPLANATION-2563EB?style=for-the-badge&logo=googledrive&logoColor=white)](https://drive.google.com/file/d/17Fb7ko34bfc-MWuBwRr4xK20mWCIfhHY/view)
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### Data import
+Explore the recorded data import demonstration.
+
+[![Watch](https://img.shields.io/badge/VIEW_IMPORT_DEMO-0891B2?style=for-the-badge&logo=googledrive&logoColor=white)](https://drive.google.com/file/d/1MQxn1PN53rXEnVeMsc5ikrFUs7INkKyz/view)
+
+</td>
+<td valign="top">
+
+### Multi-database connectivity
+Explore the recorded database connection demonstration.
+
+[![Watch](https://img.shields.io/badge/VIEW_DATABASE_DEMO-0891B2?style=for-the-badge&logo=googledrive&logoColor=white)](https://drive.google.com/file/d/1qXGSk7fuNtAlQEbVLoeS47psXwtWFwsu/view)
+
+</td>
+</tr>
+</table>
+
+[Read the project explanation document](https://docs.google.com/document/d/1g8qwtXssQB1r-7nK-wSdFGZXfz6Vv_Jb/edit) · [Technical documentation](PROJECT_DOCUMENTATION.md)
+
+*Recordings may reflect an earlier version. Google Drive access may be required.*
 
 ---
 
 ## What DataPilot Can Do
 
-### SQL Workspace
+| SQL Workspace | Data Preparation | AI & Business Intelligence |
+|---|---|---|
+| Multi-tab editor and autocomplete | CSV / Excel / JSON imports | Natural-language questions |
+| Schema and relationship discovery | Profiling and quality checks | Schema-aware SQL generation |
+| Query history and saved queries | Cleaning and transformations | Charts, dashboards and reports |
+| Read-only query validation | Outlier detection | Collaboration and permissions |
+
+**Expand each feature below for implementation details.**
+
+<details>
+<summary><b>SQL Workspace</b></summary>
 
 - Multi-tab SQL editor
 - Schema-aware table and column discovery
@@ -44,7 +125,10 @@ The project is designed to demonstrate practical full-stack engineering, databas
 - Query performance analysis with safe execution-plan inspection
 - Read-only query enforcement
 
-### Database Connectivity
+</details>
+
+<details>
+<summary><b>Database Connectivity</b></summary>
 
 DataPilot uses a common database-adapter architecture so different database engines can be handled through a consistent application interface.
 
@@ -58,7 +142,10 @@ DataPilot uses a common database-adapter architecture so different database engi
 
 The architecture separates database connectivity, normalized schema metadata, and SQL dialect-specific behavior.
 
-### Data Import & Unified Data Layer
+</details>
+
+<details>
+<summary><b>Data Import & Unified Data Layer</b></summary>
 
 Import common analytical file formats:
 
@@ -68,7 +155,10 @@ Import common analytical file formats:
 
 Imported data can be profiled and used within analysis, visualization, and dashboard workflows.
 
-### Data Quality & Cleaning
+</details>
+
+<details>
+<summary><b>Data Quality & Cleaning</b></summary>
 
 DataPilot includes tools for identifying and working with common data-quality problems:
 
@@ -85,7 +175,10 @@ DataPilot includes tools for identifying and working with common data-quality pr
 - Outlier detection using IQR and Z-score methods
 - Cleaning and transformation pipelines
 
-### Visualization & Dashboards
+</details>
+
+<details>
+<summary><b>Visualization & Dashboards</b></summary>
 
 Turn analytical results into visual outputs including:
 
@@ -98,7 +191,10 @@ Turn analytical results into visual outputs including:
 
 Dashboards can combine multiple analytical widgets into a single workspace, with filtering and reporting capabilities where supported by the application.
 
-### AI Data Assistant
+</details>
+
+<details>
+<summary><b>AI Data Assistant</b></summary>
 
 The application integrates Google Gemini through the server side for AI-assisted analytical workflows, including:
 
@@ -109,7 +205,10 @@ The application integrates Google Gemini through the server side for AI-assisted
 
 AI-generated SQL is handled within the application's schema and query-safety workflow rather than being executed directly from the client.
 
-### Authentication & Security
+</details>
+
+<details>
+<summary><b>Authentication & Security</b></summary>
 
 The application includes a server-side authentication lifecycle with:
 
@@ -130,7 +229,10 @@ The application includes a server-side authentication lifecycle with:
 
 Sensitive credentials and tokens are not intended to be committed to the repository.
 
-### Workspaces & Collaboration
+</details>
+
+<details>
+<summary><b>Workspaces & Collaboration</b></summary>
 
 - Workspace management
 - Project management
@@ -141,53 +243,29 @@ Sensitive credentials and tokens are not intended to be committed to the reposit
 - Notifications
 - Activity/audit features
 
----
-
-
-## DataPilot — Product Demonstrations
-
-Explore the recorded walkthroughs and supporting project material:
-
-| Resource | Link |
-|---|---|
-| Full product demonstration | [Watch demo](https://drive.google.com/file/d/1OOLWjOsNr7iq_F6B2myGEVl2RjXU0zLa/view) |
-| Project explanation | [Watch walkthrough](https://drive.google.com/file/d/17Fb7ko34bfc-MWuBwRr4xK20mWCIfhHY/view) |
-| Data import demonstration | [Watch demo](https://drive.google.com/file/d/1MQxn1PN53rXEnVeMsc5ikrFUs7INkKyz/view) |
-| Multi-database connectivity | [Watch demo](https://drive.google.com/file/d/1qXGSk7fuNtAlQEbVLoeS47psXwtWFwsu/view) |
-| Project explanation document | [Read document](https://docs.google.com/document/d/1g8qwtXssQB1r-7nK-wSdFGZXfz6Vv_Jb/edit) |
-
-*Recorded demonstrations may reflect an earlier version. Google Drive access may be required.*
+</details>
 
 ---
 
 ## Architecture
 
-```text
-┌───────────────────────────────────────────────────────────┐
-│                     DataPilot Frontend                    │
-│              React + TypeScript + Vite                   │
-└────────────────────────────┬──────────────────────────────┘
-                             │ HTTP / API
-                             ▼
-┌───────────────────────────────────────────────────────────┐
-│                    Node.js / Express                      │
-│ Auth • RBAC • Validation • Analysis • AI • Exports       │
-└───────────────┬─────────────────────────┬─────────────────┘
-                │                         │
-                ▼                         ▼
-┌──────────────────────────┐   ┌───────────────────────────┐
-│ Database Adapter Layer   │   │ Unified Data / Processing  │
-│ PostgreSQL • SQLite      │   │ Import • Quality • Clean   │
-│ MySQL • SQL Server       │   │ Transform • Pipelines      │
-│ Oracle                   │   └───────────────────────────┘
-└──────────────┬───────────┘
-               ▼
-┌──────────────────────────┐
-│ SQL Dialect / Safety     │
-│ Schema Metadata • Guard  │
-└──────────────┬───────────┘
-               ▼
-        Database Engines
+```mermaid
+flowchart TD
+    UI["React / TypeScript / Vite"] --> API["Node.js / Express API"]
+    API --> AUTH["Sessions / RBAC / Workspaces"]
+    API --> AI["Gemini AI Assistant"]
+    API --> DATA["Import / Profiling / Cleaning"]
+    API --> ADAPTER["Database Adapter Layer"]
+    AI --> ADAPTER
+    ADAPTER --> GUARD["SQL Dialect / Schema / Safety"]
+    GUARD --> PG[(PostgreSQL)]
+    GUARD --> MY[(MySQL)]
+    GUARD --> SQ[(SQLite)]
+    GUARD --> MS[(SQL Server)]
+    GUARD --> ORA[(Oracle)]
+    DATA --> UDL["Unified Data Layer"]
+    classDef main fill:#1d4ed8,stroke:#60a5fa,color:#fff
+    class UI,API main
 ```
 
 ### Key architectural ideas
@@ -202,6 +280,8 @@ Explore the recorded walkthroughs and supporting project material:
 ---
 
 ## Technology Stack
+
+![React](https://img.shields.io/badge/React-20232A?style=flat-square&logo=react) ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white) ![Express](https://img.shields.io/badge/Express-333333?style=flat-square&logo=express) ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white) ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)
 
 | Area | Technologies |
 |---|---|
@@ -221,7 +301,7 @@ Explore the recorded walkthroughs and supporting project material:
 
 ## Security Approach
 
-DataPilot is designed around server-side enforcement rather than UI-only restrictions.
+DataPilot includes server-side security controls. These are design features, not a guarantee of production security; hardening and validation are ongoing.
 
 Examples include:
 
@@ -391,3 +471,10 @@ These are future directions and are not presented as current functionality.
 ## License
 
 Commercial distribution and licensing terms are pending final review. See [docs/LICENSE_NOTICE.md](docs/LICENSE_NOTICE.md) for the current licensing notice.
+
+
+<div align="center">
+
+**Built by [Anand Sharma](https://github.com/Anand99-master)** · [Back to top](#overview)
+
+</div>
