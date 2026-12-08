@@ -143,6 +143,23 @@ Sensitive credentials and tokens are not intended to be committed to the reposit
 
 ---
 
+
+## DataPilot — Product Demonstrations
+
+Explore the recorded walkthroughs and supporting project material:
+
+| Resource | Link |
+|---|---|
+| Full product demonstration | [Watch demo](https://drive.google.com/file/d/1OOLWjOsNr7iq_F6B2myGEVl2RjXU0zLa/view) |
+| Project explanation | [Watch walkthrough](https://drive.google.com/file/d/17Fb7ko34bfc-MWuBwRr4xK20mWCIfhHY/view) |
+| Data import demonstration | [Watch demo](https://drive.google.com/file/d/1MQxn1PN53rXEnVeMsc5ikrFUs7INkKyz/view) |
+| Multi-database connectivity | [Watch demo](https://drive.google.com/file/d/1qXGSk7fuNtAlQEbVLoeS47psXwtWFwsu/view) |
+| Project explanation document | [Read document](https://docs.google.com/document/d/1g8qwtXssQB1r-7nK-wSdFGZXfz6Vv_Jb/edit) |
+
+*Recorded demonstrations may reflect an earlier version. Google Drive access may be required.*
+
+---
+
 ## Architecture
 
 ```text
